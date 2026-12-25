@@ -1,40 +1,21 @@
 import { NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
-import { createTenant } from "@/lib/db";
+import { withUser } from "@/lib/auth/current-user";
+import { parsePhone, PHONE_HELP } from "@/lib/phone";
+import { createTenant } from "@/features/businesses/queries";
 
-export async function POST(req: Request) {
-  const session = await getServerSession(authOptions);
-  const user = session?.user as { isAdmin?: boolean } | null;
-  if (!user?.isAdmin) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+/** Receives the plain HTML form on /admin and returns there, with the problem if there was one. */
+export const POST = withUser(async (request, user) => {
+  if (!user.isAdmin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  // Relative, so it stays on the public address when running behind a proxy.
+  const back = (error?: string) =>
+    new Response(null, { status: 303, headers: { Location: error ? `/admin?error=${encodeURIComponent(error)}` : "/admin" } });
 
-  // Support both form POST (from <form>) and JSON body.
-  let name = "";
-  let twilioPhone: string | null = null;
-  const contentType = req.headers.get("content-type") || "";
-
-  if (contentType.includes("application/json")) {
-    const data = (await req.json()) as { name?: string; twilioPhone?: string };
-    name = data.name ?? "";
-    twilioPhone = data.twilioPhone ?? null;
-  } else {
-    const form = await req.formData();
-    name = String(form.get("name") ?? "");
-    const phone = form.get("twilioPhone");
-    twilioPhone = phone ? String(phone) : null;
-  }
-
-  if (!name.trim()) {
-    return NextResponse.json({ error: "Name is required" }, { status: 400 });
-  }
-
-  try {
-    const tenant = await createTenant(name, twilioPhone);
-    return NextResponse.redirect(new URL("/admin", req.url), { status: 303 });
-  } catch (err) {
-    return NextResponse.json({ error: "Failed to create tenant" }, { status: 500 });
-  }
-}
-
+  const form = await request.formData();
+  const name = String(form.get("name") ?? "").trim();
+  const typedPhone = String(form.get("twilioPhone") ?? "").trim();
+  const phone = parsePhone(typedPhone);
+  if (!name) return back("Enter a business name.");
+  if (typedPhone && !phone) return back(PHONE_HELP);
+  if (!(await createTenant(name, phone))) return back("Another business already uses that phone number.");
+  return back();
+});

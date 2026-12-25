@@ -5,84 +5,98 @@
     "description": "All HTTP endpoints for the AIVoice voice engine (server/) and dashboard (dashboard/)."
   },
   "variable": [
-    { "key": "server_url", "value": "http://localhost:3000", "type": "string" },
-    { "key": "dashboard_url", "value": "http://localhost:3001", "type": "string" }
+    {
+      "key": "server_url",
+      "value": "http://localhost:3000",
+      "type": "string"
+    },
+    {
+      "key": "dashboard_url",
+      "value": "http://localhost:3002",
+      "type": "string"
+    }
   ],
   "item": [
     {
       "name": "Server (Voice Engine)",
       "item": [
         {
-          "name": "Health Check",
+          "name": "Health check",
           "request": {
             "method": "GET",
-            "url": "{{server_url}}/",
-            "description": "Confirms the voice engine is running. No auth required.\n\nExpected: 200 { ok: true, service: 'aivoice-voice-engine', phase: 1, provider: 'openai-realtime' }"
+            "url": "{{server_url}}/healthz",
+            "description": "The process is running.\n\nExpected: 200 { ok: true }"
           }
         },
         {
-          "name": "GET /voice  (TwiML diagnostic)",
+          "name": "Readiness check",
           "request": {
             "method": "GET",
-            "url": "{{server_url}}/voice",
-            "description": "Returns TwiML XML that connects to /stream with tenantId=1.\nThis is what Twilio calls when a phone call comes in (diagnostic version hardcoded to tenant 1).\n\nExpected: 200 application/xml\n<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Response><Connect><Stream url=\"wss://…/stream?tenantId=1\" /></Connect></Response>"
+            "url": "{{server_url}}/readyz",
+            "description": "The server can take calls.\n\nExpected: 200 { ok: true }, or 503 with a reason while shutting down or without a database."
           }
         },
         {
-          "name": "POST /voice  (Twilio webhook)",
+          "name": "POST /voice  (rejected without a Twilio signature)",
           "request": {
             "method": "POST",
             "url": "{{server_url}}/voice",
             "header": [
-              { "key": "Content-Type", "value": "application/x-www-form-urlencoded" }
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
             ],
             "body": {
               "mode": "urlencoded",
               "urlencoded": [
-                { "key": "To", "value": "+15551234567", "description": "The Twilio phone number that was dialed (E.164). Server maps this to a tenant." },
-                { "key": "From", "value": "+15559876543", "description": "Caller's number (Twilio includes this; server ignores it but Twilio always sends it)." },
-                { "key": "CallSid", "value": "CAtest00000000000000000000000000001", "description": "Twilio call ID (optional for this test)." }
+                {
+                  "key": "To",
+                  "value": "+15551234567",
+                  "description": "The dialled number, which decides the business."
+                },
+                {
+                  "key": "From",
+                  "value": "+15559876543",
+                  "description": "The caller's number, used to find their own appointments."
+                },
+                {
+                  "key": "CallSid",
+                  "value": "CAtest00000000000000000000000000001",
+                  "description": "Twilio call ID. Required."
+                }
               ]
             },
-            "description": "Simulates Twilio calling your webhook when someone dials your number.\nServer parses the 'To' field, looks up the tenant by phone number, then returns TwiML pointing to /stream?tenantId=<id>.\n\nExpected: 200 application/xml with a <Connect><Stream> TwiML response.\nIf 'To' doesn't match any tenant in DB, falls back to tenantId=1."
-          }
-        },
-        {
-          "name": "WS /stream  (Twilio Media Stream)",
-          "request": {
-            "method": "GET",
-            "url": "{{server_url}}/stream?tenantId=1",
-            "description": "WebSocket endpoint. Twilio connects here to stream real-time audio.\nUse Postman's WebSocket request type (New → WebSocket) to connect.\n\nURL: ws://localhost:3000/stream?tenantId=1\n\nTo simulate the handshake, send these JSON messages in order:\n\n1. Connected event:\n{\"event\":\"connected\",\"protocol\":\"Call\",\"version\":\"1.0.0\"}\n\n2. Start event:\n{\"event\":\"start\",\"start\":{\"streamSid\":\"MZtest\",\"callSid\":\"CAtest\",\"tracks\":[\"inbound\"]}}\n\nThe server will open a connection to OpenAI Realtime and (if OPENAI_API_KEY is set) Sarah will begin speaking.\n\nNote: You will NOT hear audio — media payloads are base64 μ-law and meant for Twilio."
+            "description": "Twilio calls this when someone dials a business.\n\nExpected from Postman: 403, because the request is not signed by Twilio. A signed request returns TwiML that streams the call to /stream, or 404 if the dialled number belongs to no business.\n\nTo try a whole call, run `npm run demo` in server/."
           }
         }
       ]
     },
     {
       "name": "Dashboard (Next.js)",
-      "description": "Dashboard runs on port 3001. All routes below require a signed-in NextAuth session.\n\nTo authenticate in Postman:\n1. Open http://localhost:3001/login in your browser and sign in.\n2. Open DevTools → Application → Cookies → copy the value of 'next-auth.session-token'.\n3. In Postman, go to the request → Cookies → add a cookie for 'localhost' with name 'next-auth.session-token' and that value.\n4. All requests in this folder will then go through as authenticated.",
+      "description": "Dashboard runs on port 3002. All routes below require a signed-in NextAuth session.\n\nTo authenticate in Postman:\n1. Open http://localhost:3002/login in your browser and sign in.\n2. Open DevTools → Application → Cookies → copy the value of 'next-auth.session-token'.\n3. In Postman, go to the request → Cookies → add a cookie for 'localhost' with name 'next-auth.session-token' and that value.\n4. All requests in this folder will then go through as authenticated.",
       "item": [
-        {
-          "name": "GET /api/business-info",
-          "request": {
-            "method": "GET",
-            "url": "{{dashboard_url}}/api/business-info",
-            "description": "Returns business info for the current tenant.\nRequires auth session cookie (see folder description).\n\nExpected: 200 { business_hours, services, address, phone, extra_notes, custom_instructions, updated_at }\nIf not logged in: 401 { error: 'Unauthorized' }"
-          }
-        },
         {
           "name": "PUT /api/business-info",
           "request": {
             "method": "PUT",
             "url": "{{dashboard_url}}/api/business-info",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"businessHours\": \"Monday–Friday 9am–6pm, Saturday 10am–4pm, Closed Sunday\",\n  \"services\": \"Swedish massage, deep tissue, sports massage, gift cards\",\n  \"address\": \"123 Main Street, Springfield\",\n  \"phone\": \"+15551234567\",\n  \"extraNotes\": \"Walk-ins welcome after 11am.\",\n  \"customInstructions\": \"\"\n}",
-              "options": { "raw": { "language": "json" } }
+              "raw": "{\n  \"info\": {\n    \"business_name\": \"Tranquil Touch\",\n    \"time_zone\": \"America/Chicago\",\n    \"weekly_hours\": {\n      \"monday\": [\n        [\n          \"09:00\",\n          \"18:00\"\n        ]\n      ],\n      \"tuesday\": [\n        [\n          \"09:00\",\n          \"18:00\"\n        ]\n      ],\n      \"wednesday\": [\n        [\n          \"09:00\",\n          \"18:00\"\n        ]\n      ],\n      \"thursday\": [\n        [\n          \"09:00\",\n          \"18:00\"\n        ]\n      ],\n      \"friday\": [\n        [\n          \"09:00\",\n          \"18:00\"\n        ]\n      ],\n      \"saturday\": [\n        [\n          \"10:00\",\n          \"16:00\"\n        ]\n      ],\n      \"sunday\": []\n    },\n    \"services\": \"Swedish massage, deep tissue\",\n    \"address\": \"123 Main Street\",\n    \"phone\": \"+15551234567\",\n    \"extra_notes\": \"\",\n    \"custom_instructions\": \"\",\n    \"alert_phone\": \"+15551234567\",\n    \"text_customers\": true,\n    \"transcript_days\": 90\n  },\n  \"booking\": {\n    \"services\": [\n      {\n        \"key\": \"1\",\n        \"name\": \"Swedish massage\",\n        \"minutes\": 60\n      },\n      {\n        \"key\": \"new\",\n        \"name\": \"Deep tissue\",\n        \"minutes\": 90\n      }\n    ],\n    \"staff\": [\n      {\n        \"key\": \"1\",\n        \"name\": \"Ana\",\n        \"weekly_hours\": null,\n        \"services\": null\n      }\n    ]\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             },
-            "description": "Updates (upserts) business info for the current tenant.\nRequires auth session cookie.\n\nExpected: 200 with the updated row.\nAll fields are optional — only provided fields are updated."
+            "description": "Saves everything on the Settings form. Send every field: one that is left out is cleared, and a service or staff member that is left out is removed.\n\n`key` is the ID of a saved service or staff member, or any other text for a new one.\n\nExpected: 200 with the saved settings.\n400 { error } if something is invalid.\n409 { error } if a removed staff member still has bookings.\n401 if not signed in."
           }
         },
         {
@@ -90,15 +104,21 @@
           "request": {
             "method": "POST",
             "url": "{{dashboard_url}}/api/admin/tenants",
-            "header": [
-              { "key": "Content-Type", "value": "application/json" }
-            ],
+            "header": [],
             "body": {
-              "mode": "raw",
-              "raw": "{\n  \"name\": \"Test Clinic\",\n  \"twilioPhone\": \"+15551234567\"\n}",
-              "options": { "raw": { "language": "json" } }
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "name",
+                  "value": "Test Clinic"
+                },
+                {
+                  "key": "twilioPhone",
+                  "value": "+15551234567"
+                }
+              ]
             },
-            "description": "Creates a new tenant. Only works if the signed-in user has isAdmin: true in their session.\n\nExpected: 303 redirect to /admin on success.\nIf not admin: 401 { error: 'Unauthorized' }\nIf name is missing: 400 { error: 'Name is required' }\n\nAlso accepts multipart/form-data with fields 'name' and 'twilioPhone'."
+            "description": "Adds a business. Takes form data, as sent by the Admin page.\n\nExpected: 303 redirect to /admin, or to /admin?error=... if the name or number is invalid.\n401 if not signed in, 403 if not an admin."
           }
         }
       ]

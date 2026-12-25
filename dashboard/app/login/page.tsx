@@ -1,100 +1,66 @@
 "use client";
 
-import { Suspense, useState } from "react";
 import { signIn } from "next-auth/react";
 import { useSearchParams } from "next/navigation";
+import { Suspense, useState } from "react";
+import { Button } from "@/components/Button";
+import { Logo } from "@/components/Logo";
+import { Mascot } from "@/components/Mascot";
+
+const ERRORS: Record<string, string> = {
+  AccessDenied: "That account does not have access to this dashboard.",
+  CredentialsSignin: "The email or password is wrong.",
+  TooManyAttempts: "Too many wrong passwords. Wait 15 minutes, then try again.",
+  Unavailable: "Sign-in is not working right now because the database cannot be reached. Try again in a moment.",
+};
 
 function LoginForm() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const searchParams = useSearchParams();
-  const callbackUrl = searchParams.get("callbackUrl") ?? "/inbox";
+  const errorCode = searchParams.get("error");
+  const error = errorCode ? ERRORS[errorCode] ?? "Could not sign in. Please try again." : null;
+  const callbackUrl = searchParams.get("callbackUrl") ?? "/";
 
   return (
-    <main className="app-shell">
-      <section className="mx-auto max-w-lg app-panel px-6 py-8 sm:px-8">
-        <p className="app-label">Secure access</p>
-        <h1 className="mt-3 text-3xl font-semibold tracking-[-0.04em] text-slate-900" style={{ fontFamily: "var(--font-display)" }}>
-          Sign in
-        </h1>
-        <p className="mt-3 text-sm leading-7 text-slate-600">
-          Enter your business email and password to open the Tranquil AI dashboard.
-        </p>
-
-        {error ? (
-          <p className="mt-5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">
-            {error}
-          </p>
-        ) : null}
-
-        <form
-          className="mt-6 space-y-4"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            setError("");
-            setLoading(true);
-            const result = await signIn("credentials", {
-              email,
-              password,
-              callbackUrl,
-              redirect: true,
-            });
-            setLoading(false);
-            if (result?.error) {
-              setError("Invalid email or password.");
-              return;
-            }
-          }}
-        >
-          <div>
-            <label htmlFor="email" className="app-field-label">
-              Email
-            </label>
-            <input
-              id="email"
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="app-input"
-              required
-              autoComplete="email"
-            />
-          </div>
-          <div>
-            <label htmlFor="password" className="app-field-label">
-              Password
-            </label>
-            <input
-              id="password"
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="app-input"
-              required
-              autoComplete="current-password"
-            />
-          </div>
-          <button type="submit" disabled={loading} className="app-button-primary w-full disabled:opacity-60">
-            {loading ? "Signing in" : "Sign in"}
-          </button>
-        </form>
-      </section>
-    </main>
+    <form
+      className="space-y-4"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        setLoading(true);
+        // Redirects either way; failures come back here with ?error=.
+        await signIn("credentials", { email, password, callbackUrl });
+      }}
+    >
+      {error ? <p role="alert" className="rounded-control bg-danger-soft px-3 py-2 font-medium text-danger">{error}</p> : null}
+      <div>
+        <label htmlFor="email" className="mb-1.5 block font-medium">Email</label>
+        <input id="email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} className="input" required autoComplete="email" />
+      </div>
+      <div>
+        <label htmlFor="password" className="mb-1.5 block font-medium">Password</label>
+        <input id="password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} className="input" required autoComplete="current-password" />
+      </div>
+      <Button type="submit" variant="primary" disabled={loading} className="w-full">{loading ? "Signing in…" : "Sign in"}</Button>
+    </form>
   );
 }
 
 export default function LoginPage() {
   return (
-    <Suspense
-      fallback={
-        <main className="app-shell">
-          <section className="mx-auto max-w-lg app-panel px-6 py-8 text-sm text-slate-500">Loading login...</section>
-        </main>
-      }
-    >
-      <LoginForm />
-    </Suspense>
+    <main className="flex min-h-dvh items-center justify-center bg-canvas px-4 py-10">
+      <div className="w-full max-w-sm">
+        <div className="mb-6 flex justify-center"><Logo /></div>
+        <Mascot className="relative mx-auto -mb-2 h-28" />
+        <div className="rounded-panel border border-line bg-surface p-6 sm:p-7">
+          <h1 className="text-title">Sign in</h1>
+          <p className="mb-6 mt-0.5 text-muted">See your calls and bookings.</p>
+          <Suspense>
+            <LoginForm />
+          </Suspense>
+        </div>
+      </div>
+    </main>
   );
 }
