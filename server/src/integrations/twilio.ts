@@ -1,5 +1,6 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import twilio from "twilio";
+import { TextRefusedError } from "../domain/texts.ts";
 import type { Log } from "../log.ts";
 
 /** Messages on the media stream. Everything Twilio sends is optional until the session has checked it. */
@@ -27,6 +28,24 @@ export type TwilioGateway = ReturnType<typeof createTwilioGateway>;
 
 const TOKEN_TTL_MS = 60_000;
 
+/** The refusals a business is likely to meet, in words its owner can act on. */
+const TEXT_PROBLEMS: Record<string, string> = {
+  "21211": "That is not a valid phone number.",
+  "21408": "This Twilio account is not allowed to text that country. Turn it on in Twilio under Geo permissions.",
+  "21606": "The number Sarah answers cannot send texts. Buy one with SMS in Twilio.",
+  "21608": "A trial Twilio account can only text numbers verified in Twilio.",
+  "21610": "This person replied STOP, so they cannot be texted.",
+  "21614": "That number cannot receive texts.",
+  "30003": "The phone was off or out of reach.",
+  "30005": "That number does not exist.",
+  "30006": "That number is a landline or cannot receive texts.",
+  "30007": "The phone company blocked the text as spam.",
+  "30032": "Phone companies block this toll-free number until it is verified in Twilio.",
+  "30034": "US phone companies block this number until it is registered in Twilio (A2P 10DLC).",
+};
+export const describeTextProblem = (code: unknown, fallback = "Twilio could not deliver it."): string =>
+  `${TEXT_PROBLEMS[String(code)] ?? fallback}${code ? ` (Twilio error ${String(code)})` : ""}`;
+
 const XML_ENTITIES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" };
 const escapeXml = (value: string) => value.replace(/[&<>"']/g, (c) => XML_ENTITIES[c] ?? c);
 
@@ -40,6 +59,13 @@ export function createTwilioGateway(
   const usedTokens = new Map<string, number>();
   const streamUrl = `${baseUrl.replace(/^http/, "ws")}/stream`;
   const hmac = (body: string) => createHmac("sha256", authToken).update(body).digest("base64url");
+
+  const post = (path: string, form: Record<string, string>) => fetch(`${apiBaseUrl}/2010-04-01/Accounts/${accountSid}/${path}`, {
+    method: "POST",
+    headers: { Authorization: `Basic ${Buffer.from(`${accountSid}:${authToken}`).toString("base64")}` },
+    body: new URLSearchParams(form),
+    signal: AbortSignal.timeout(5000),
+  });
 
   function signatureMatches(actual: string, expected: string): boolean {
     const a = Buffer.from(actual);
@@ -87,9 +113,9 @@ export function createTwilioGateway(
      * Twilio only continues past <Connect> if this server closes the stream while the caller is still
      * on the line, which happens only when something broke. They hear an apology, not dead air.
      */
-    voiceTwiml(call: CallClaims): string {
+    voiceTwiml(call: CallClaims, { notice = null }: { notice?: string | null } = {}): string {
       return `<?xml version="1.0" encoding="UTF-8"?>
-<Response>
+<Response>${notice ? `\n  <Say>${escapeXml(notice)}</Say>` : ""}
   <Connect>
     <Stream url="${escapeXml(streamUrl)}">
       <Parameter name="token" value="${escapeXml(createStreamToken(call))}" />
@@ -101,19 +127,21 @@ export function createTwilioGateway(
 
     async endCall(callSid: string): Promise<void> {
       try {
-        const response = await fetch(`${apiBaseUrl}/2010-04-01/Accounts/${accountSid}/Calls/${encodeURIComponent(callSid)}.json`, {
-          method: "POST",
-          headers: {
-            Authorization: `Basic ${Buffer.from(`${accountSid}:${authToken}`).toString("base64")}`,
-            "Content-Type": "application/x-www-form-urlencoded",
-          },
-          body: "Status=completed",
-          signal: AbortSignal.timeout(5000),
-        });
+        const response = await post(`Calls/${encodeURIComponent(callSid)}.json`, { Status: "completed" });
         if (!response.ok) log?.warn({ callSid, status: response.status }, "Twilio refused to end the call");
       } catch (err) {
         log?.warn({ err, callSid }, "Could not reach Twilio to end the call");
       }
+    },
+
+    /** Resolves once Twilio accepts the text. Whether it arrives is reported to /sms-status later. */
+    async sendText({ id, from, to, body }: { id: number; from: string; to: string; body: string }): Promise<void> {
+      const response = await post("Messages.json", { From: from, To: to, Body: body, StatusCallback: `${baseUrl}/sms-status?id=${id}` });
+      if (response.ok) return;
+      const problem = await response.json().catch(() => null) as { code?: number; message?: string } | null;
+      const message = describeTextProblem(problem?.code, problem?.message ?? `Twilio answered ${response.status}.`);
+      if (response.status >= 500 || response.status === 429) throw new Error(message);
+      throw new TextRefusedError(message);
     },
   };
 }

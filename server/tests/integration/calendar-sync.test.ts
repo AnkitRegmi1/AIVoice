@@ -5,6 +5,7 @@ import type { GoogleCredentials } from "../../src/data/businesses.ts";
 import { createDatabase, type Database } from "../../src/data/database.ts";
 import { createGoogleCalendar, type CalendarClient } from "../../src/integrations/google-calendar.ts";
 import { createCalendarSyncWorker } from "../../src/workers/calendar-sync.ts";
+import { DEFAULT_BOOKING } from "../support/business.ts";
 import { createTestDatabase, needsDatabase, type TestDatabase } from "../support/database.ts";
 import { must } from "../support/helpers.ts";
 
@@ -46,7 +47,7 @@ const worker = () => createCalendarSyncWorker({
     loadCredentials: async () => credentials, makeClient: () => google.client,
   }),
 });
-const book = (hour = 15) => appointments.create({ tenantId: 1, callerName: "Dana", callSid: "CA1", scheduledAt: new Date(Date.UTC(2030, 0, 3, hour)) });
+const book = (hour = 15) => appointments.create({ tenantId: 1, callerName: "Dana", callSid: "CA1", scheduledAt: new Date(Date.UTC(2030, 0, 3, hour)), ...DEFAULT_BOOKING });
 const row = async (id: number) => (await db.query("SELECT * FROM appointments WHERE id = $1", [id])).rows[0];
 const mine = { tenantId: 1, callSid: "CA1", now: new Date("2030-01-01T00:00Z") };
 
@@ -60,7 +61,7 @@ beforeEach(async () => {
   google = new FakeGoogle();
   credentials = { refreshToken: "r", calendarId: "primary" };
   errors.length = 0;
-  await db?.query("TRUNCATE appointments");
+  await db?.query("TRUNCATE appointments CASCADE");
 });
 after(async () => {
   await db?.close();
@@ -73,7 +74,7 @@ test("a booking reaches Google, follows changes, and disappears when cancelled",
   assert.equal((await row(id)).sync_state, "synced");
   assert.equal(google.startOf(calendarEventId), "2030-01-03T15:00:00.000Z");
 
-  await appointments.rescheduleForCaller({ ...mine, appointmentId: id, scheduledAt: new Date("2030-01-03T18:00Z") });
+  await appointments.rescheduleForCaller({ ...mine, appointmentId: id, scheduledAt: new Date("2030-01-03T18:00Z"), staffId: 1 });
   await worker().runOnce();
   assert.equal(google.startOf(calendarEventId), "2030-01-03T18:00:00.000Z");
   assert.equal(google.events.size, 1, "moved, not duplicated");

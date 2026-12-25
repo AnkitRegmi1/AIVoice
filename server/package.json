@@ -7,6 +7,7 @@
   "scripts": {
     "start": "node src/main.ts",
     "dev": "node --watch src/main.ts",
+    "db": "docker compose --env-file ../dashboard/.env.local -f ../docker-compose.yml up -d --wait db",
     "migrate": "node scripts/migrate.ts",
     "lint": "eslint .",
     "typecheck": "tsc",

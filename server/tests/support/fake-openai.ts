@@ -192,11 +192,12 @@ export function commandBrain(input: BrainInput): BrainAction[] {
   }
   const [command, ...rest] = input.text.split("|");
   switch (command) {
-    case "check": return [{ tool: "check_availability", args: { date: rest[0] } }];
-    case "book": return [{ say: "One sec." }, { tool: "book_appointment", args: { full_name: rest[0], starts_at: rest[1] } }];
+    case "check": return [{ tool: "check_availability", args: { date: rest[0], service: rest[1], staff: rest[2] } }];
+    case "book": return [{ say: "One sec." }, { tool: "book_appointment", args: { full_name: rest[0], starts_at: rest[1], service: rest[2], staff: rest[3] } }];
     case "list": return [{ tool: "find_my_appointments" }];
     case "cancel": return [{ tool: "cancel_appointment", args: { appointment_id: Number(rest[0]) } }];
-    case "move": return [{ tool: "reschedule_appointment", args: { appointment_id: Number(rest[0]), starts_at: rest[1] } }];
+    case "move": return [{ tool: "reschedule_appointment", args: { appointment_id: Number(rest[0]), starts_at: rest[1], staff: rest[2] } }];
+    case "message": return [{ tool: "take_message", args: { message: rest[0], caller_name: rest[1], callback_number: rest[2] } }];
     case "both": return [{ tool: "find_my_appointments" }, { tool: "check_availability", args: { date: rest[0] } }];
     case "bye": return [{ say: "Have a good day!" }, { tool: "save_call_summary", args: { caller_name: "Test", summary: "Test call." } }];
     case "fail": return [{ fail: true }];

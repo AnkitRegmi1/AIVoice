@@ -7,6 +7,7 @@ import { createBusinessStore } from "../../src/data/businesses.ts";
 import { createDatabase } from "../../src/data/database.ts";
 import { migrate } from "../../src/data/migrate.ts";
 import { SlotTakenError } from "../../src/domain/booking-service.ts";
+import { DEFAULT_BOOKING } from "../support/business.ts";
 import { createTestDatabase, needsDatabase } from "../support/database.ts";
 import { must } from "../support/helpers.ts";
 
@@ -33,8 +34,11 @@ test("a database from before migration tracking upgrades without losing rows", n
   const { rows: calls } = await db.query("SELECT call_sid, summary, status FROM calls ORDER BY id");
   assert.equal(calls.length, 3);
   assert.deepEqual([calls[0].call_sid, calls[1].call_sid, calls[2].call_sid], ["CA1:duplicate:1", "CA1", null]);
-  const { rows: [old] } = await db.query("SELECT status, sync_state FROM appointments");
-  assert.deepEqual(old, { status: "booked", sync_state: "synced" }, "old bookings are not re-sent to Google");
+  const { rows: [old] } = await db.query("SELECT status, sync_state, minutes, service_id, staff_id FROM appointments");
+  assert.deepEqual(old, { status: "booked", sync_state: "synced", minutes: 45, service_id: 1, staff_id: 1 }, "old bookings are not re-sent to Google");
+  assert.equal((await db.query("SELECT 1 FROM text_messages")).rowCount, 0, "nobody is texted about an old booking");
+  const { rows: [info] } = await db.query("SELECT transcript_days FROM business_info WHERE tenant_id = 1");
+  assert.equal(info.transcript_days, null, "a business with calls keeps its transcripts until it chooses");
   const { rows: [tenant] } = await db.query("INSERT INTO tenants (name) VALUES ('Second') RETURNING id");
   assert.equal(tenant.id, 2, "the seeded tenant does not break the ID sequence");
 });
@@ -50,13 +54,16 @@ test("Postgres refuses overlaps per business, but allows back-to-back and cancel
   const { db } = await openDatabase(t);
   const store = createAppointmentStore(db);
   await db.query("INSERT INTO tenants (id, name) VALUES (27, 'Other')");
-  const book = (time: string, tenantId = 1) =>
-    store.create({ tenantId, callerName: "T", callSid: "CA1", scheduledAt: new Date(`2030-01-03T${time}Z`) });
+  const { rows: [other] } = await db.query("SELECT s.id AS service, p.id AS staff FROM services s JOIN staff p USING (tenant_id) WHERE tenant_id = 27");
+  const book = (time: string, tenantId = 1) => store.create({
+    tenantId, callerName: "T", callSid: "CA1", scheduledAt: new Date(`2030-01-03T${time}Z`), ...DEFAULT_BOOKING,
+    ...(tenantId === 27 && { serviceId: other.service, staffId: other.staff }),
+  });
 
   const race = await Promise.allSettled([book("20:00"), book("20:15"), book("19:30")]);
   const lost = race.filter((result) => result.status === "rejected");
   assert.ok(lost.length >= 1 && lost.every(({ reason }) => reason instanceof SlotTakenError));
-  await db.query("TRUNCATE appointments");
+  await db.query("TRUNCATE appointments CASCADE");
 
   const first = await book("20:00");
   await book("20:45");
@@ -71,8 +78,8 @@ test("a business loads with or without a profile; unknown tenants are errors", n
   const { db } = await openDatabase(t);
   const { load } = createBusinessStore(db);
   await db.query("INSERT INTO tenants (id, name) VALUES (27, 'Bare Tenant')");
-  assert.deepEqual((({ name, timeZone, weeklyHours, services }) => ({ name, timeZone, weeklyHours, services }))(await load(27)),
-    { name: "Bare Tenant", timeZone: "UTC", weeklyHours: null, services: null });
+  assert.deepEqual((({ name, timeZone, weeklyHours, servicesText }) => ({ name, timeZone, weeklyHours, servicesText }))(await load(27)),
+    { name: "Bare Tenant", timeZone: "UTC", weeklyHours: null, servicesText: null });
   assert.deepEqual(must((await load(1)).weeklyHours).saturday, [["10:00", "16:00"]], "seeded hours were made machine-readable");
   await assert.rejects(load(999), /Unknown tenant/);
 });

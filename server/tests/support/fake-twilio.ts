@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { createServer } from "node:http";
+import { createServer, type ServerResponse } from "node:http";
 import twilio from "twilio";
 import WebSocket from "ws";
 import { must, portOf } from "./helpers.ts";
@@ -16,6 +16,16 @@ export interface ToolReply {
   excerpts?: { source: string; section: string; content: string }[];
   appointment_id?: number;
   appointments?: { appointment_id: number; time: string }[];
+  staff?: string;
+  options?: string[];
+}
+
+/** A text the server asked Twilio to send. */
+export interface SentText {
+  from: string;
+  to: string;
+  body: string;
+  statusUrl: string;
 }
 
 /** A message the server under test sent to Twilio. */
@@ -31,7 +41,26 @@ export interface DialOptions {
 export async function startFakeTwilio({ publicUrl, authToken }: { publicUrl: string; authToken: string }) {
   const calls = new Map<string, FakeCaller>();
   const endedByApi: string[] = [];
+  const texts: SentText[] = [];
+  let textRefusal: { status: number; code: number } | null = null;
+
+  function acceptText(form: URLSearchParams, response: ServerResponse) {
+    if (textRefusal) {
+      response.statusCode = textRefusal.status;
+      return response.end(JSON.stringify({ code: textRefusal.code, message: "Refused" }));
+    }
+    texts.push({ from: form.get("From") ?? "", to: form.get("To") ?? "", body: form.get("Body") ?? "", statusUrl: form.get("StatusCallback") ?? "" });
+    response.statusCode = 201;
+    response.end("{}");
+  }
+
   const api = createServer((request, response) => {
+    if (request.url?.endsWith("/Messages.json")) {
+      let body = "";
+      request.on("data", (chunk) => { body += chunk; });
+      request.on("end", () => acceptText(new URLSearchParams(body), response));
+      return;
+    }
     const callSid = must(request.url?.match(/\/Calls\/(.+)\.json$/)?.[1], `unexpected Twilio API request ${request.url}`);
     endedByApi.push(callSid);
     request.resume();
@@ -50,6 +79,18 @@ export async function startFakeTwilio({ publicUrl, authToken }: { publicUrl: str
     apiUrl: `http://127.0.0.1:${portOf(api)}`,
     endedByApi,
     sign,
+    texts,
+    /** Make Twilio refuse texts from now on, or accept them again. */
+    refuseTexts(refusal: { status: number; code: number } | null) { textRefusal = refusal; },
+
+    /** Twilio's later report about a text it accepted. */
+    reportText(server: string, { statusUrl }: SentText, report: Record<string, string>): Promise<Response> {
+      return fetch(statusUrl.replace(publicUrl, server), {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded", "X-Twilio-Signature": sign(statusUrl, report) },
+        body: new URLSearchParams(report),
+      });
+    },
 
     /** Place a call. `server` is where the app really listens; `publicUrl` is what Twilio signs. */
     async dial(server: string, { from = "+15550001111", to = "+15559990000", playbackMs = 0 }: DialOptions = {}): Promise<FakeCaller> {

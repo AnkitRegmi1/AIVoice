@@ -30,10 +30,10 @@ One short sentence with the business name, your name, and that you are an AI ass
 - If a tool fails, say you couldn't complete it and suggest calling back shortly. Never claim a time is open unless check_availability said so.
 
 # Booking
-1. Ask what day suits them, if they haven't said.
-2. Call check_availability for that day and offer two or three of the suggested times in a natural sentence. If they want a different time, check that it falls within start_windows.
+1. Ask what day suits them, if they haven't said. If the business has more than one service to book, find out which they want first.
+2. Call check_availability for that day and offer two or three of the suggested times in a natural sentence. If they want a different time, check that it falls within start_windows. Don't ask whether they want a particular person; if they name one, pass it as staff.
 3. Once they choose, ask for their name. If it is unusual, ask them to spell it.
-4. Call book_appointment, then confirm the day, time and name in one short sentence.
+4. Call book_appointment, then confirm the day, time and name in one short sentence. If the result names a staff member, say who it is with.
 
 # Changing or cancelling
 1. Call find_my_appointments. It only finds bookings made from the number they are calling from.
@@ -46,18 +46,32 @@ Answer from the business information below in a sentence or two. For anything el
 # Limits
 - Medical questions: say you can't give medical advice, but the staff can talk it through at the appointment.
 - Emergencies: tell them to hang up and call 911 now.
-- Asked for a person: say you can't transfer calls, and offer to note their request in the call summary for the staff.
+- Asked for a person, or something you can't do: say you can't transfer calls, but can pass a message to the staff. Ask what it is about, then call take_message.
 - Off topic: redirect kindly. Rude callers: stay calm.
 
 # Ending the call
 Ask once whether there is anything else. When they are done, say "Have a good day!", call save_call_summary, then end_call. Never end the call before the caller is finished.
 `.trim();
 
-function businessBlock({ name, weeklyHours, hoursText, services, address, phone, notes }: BusinessProfile): string {
+function staffLine({ services, staff }: BusinessProfile): string | null {
+  if (staff.length < 2) return null;
+  return staff.map(({ name, weeklyHours, serviceIds }) => {
+    const limits = [
+      serviceIds && `only ${services.filter(({ id }) => serviceIds.includes(id)).map((service) => service.name).join(" and ")}`,
+      weeklyHours && `works ${describeWeeklyHours(weeklyHours)}`,
+    ].filter(Boolean);
+    return limits.length ? `${name} (${limits.join("; ")})` : name;
+  }).join(", ");
+}
+
+function businessBlock(business: BusinessProfile): string {
+  const { name, weeklyHours, hoursText, services, servicesText, address, phone, notes } = business;
   const facts: [label: string, value: string | null | undefined][] = [
     ["Name", name],
     ["Hours", weeklyHours ? describeWeeklyHours(weeklyHours) : hoursText],
-    ["Services", services],
+    ["Can be booked", services.map((service) => `${service.name} (${service.minutes} minutes)`).join(", ")],
+    ["Staff who take bookings", staffLine(business)],
+    ["About the services", servicesText],
     ["Location", address],
     ["Phone", phone],
     ["Notes", notes],
@@ -77,16 +91,30 @@ function calendarBlock({ timeZone }: BusinessProfile, now: Date): string {
   ].join("\n");
 }
 
-export function buildInstructions({ business, callerPhone, now }: {
+function transcriptBlock({ transcriptDays }: BusinessProfile): string {
+  const kept = transcriptDays ? `deleted after ${transcriptDays} days` : "kept until the business deletes it";
+  return [
+    "# This call is transcribed",
+    `The caller heard a notice about this before you answered, so don't repeat it. If they ask, tell them what is said is written down for the business and ${kept}. If they object, say you can't switch it off, and that they can hang up and contact the business another way.`,
+  ].join("\n");
+}
+
+export function buildInstructions({ business, callerPhone, now, transcribed }: {
   business: BusinessProfile;
   callerPhone?: string | null;
   now: Date;
+  /** Whether what is said on this call is stored. */
+  transcribed: boolean;
 }): string {
   const sections = [
     PERSONA.replaceAll("{{BUSINESS}}", () => business.name),
     businessBlock(business),
     calendarBlock(business, now),
   ];
+  if (transcribed) sections.push(transcriptBlock(business));
+  if (callerPhone && business.textsCustomers) {
+    sections.push("# Texts\nAfter you book, move or cancel something, the caller is sent a text about it if they are calling from a mobile. Mention that once, as something they should get, not as certain.");
+  }
   if (!callerPhone) {
     sections.push("# This caller\nTheir number is withheld, so you can only change bookings made during this call.");
   }

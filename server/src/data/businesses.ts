@@ -1,4 +1,4 @@
-import type { BookingBusiness } from "../domain/booking-service.ts";
+import type { BookingBusiness, StaffMember } from "../domain/booking-service.ts";
 import { parseWeeklyHours } from "../domain/business-hours.ts";
 import type { Queryable } from "./database.ts";
 
@@ -6,11 +6,15 @@ import type { Queryable } from "./database.ts";
 export interface Business extends BookingBusiness {
   name: string;
   hoursText?: string | null;
-  services?: string | null;
+  servicesText?: string | null;
   address?: string | null;
   phone?: string | null;
   notes?: string | null;
   customInstructions?: string | null;
+  /** Customers with a known number get a text about their bookings. */
+  textsCustomers?: boolean;
+  /** How long transcripts are kept. Null: until someone deletes them. */
+  transcriptDays?: number | null;
 }
 
 export interface GoogleCredentials {
@@ -29,7 +33,11 @@ export function createBusinessStore(db: Queryable) {
     async load(tenantId: number): Promise<Business> {
       const { rows } = await db.query(
         `SELECT t.id, t.name AS tenant_name, b.business_name, b.business_hours, b.weekly_hours, b.time_zone,
-                b.services, b.address, b.phone, b.extra_notes, b.custom_instructions
+                b.services, b.address, b.phone, b.extra_notes, b.custom_instructions, b.text_customers, b.transcript_days,
+                (SELECT COALESCE(json_agg(json_build_object('id', s.id, 'name', s.name, 'minutes', s.minutes) ORDER BY s.id), '[]')
+                 FROM services s WHERE s.tenant_id = t.id AND s.active) AS bookable,
+                (SELECT COALESCE(json_agg(json_build_object('id', p.id, 'name', p.name, 'weeklyHours', p.weekly_hours, 'serviceIds', p.service_ids) ORDER BY p.id), '[]')
+                 FROM staff p WHERE p.tenant_id = t.id AND p.active) AS staff
          FROM tenants t LEFT JOIN business_info b ON b.tenant_id = t.id
          WHERE t.id = $1`,
         [tenantId]
@@ -42,11 +50,15 @@ export function createBusinessStore(db: Queryable) {
         hoursText: row.business_hours,
         weeklyHours: parseWeeklyHours(row.weekly_hours),
         timeZone: row.time_zone || "UTC",
-        services: row.services,
+        services: row.bookable,
+        staff: row.staff.map((member: StaffMember) => ({ ...member, weeklyHours: parseWeeklyHours(member.weeklyHours) })),
+        servicesText: row.services,
         address: row.address,
         phone: row.phone,
         notes: row.extra_notes,
         customInstructions: row.custom_instructions,
+        textsCustomers: row.text_customers ?? false,
+        transcriptDays: row.transcript_days,
       };
     },
 

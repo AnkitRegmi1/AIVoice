@@ -46,6 +46,9 @@ test("TwiML streams to this server, within Twilio's 500-character parameter limi
   assert.match(xml, /<Stream url="wss:\/\/voice\.test\/stream">/);
   const [, name = "", value = ""] = must(xml.match(/<Parameter name="([^"]+)" value="([^"]+)"/));
   assert.ok(name.length + value.length < 500);
+  assert.doesNotMatch(xml, /<Response>\s*<Say>/, "no notice unless one is needed");
+  const announced = gateway().voiceTwiml({ tenantId: 1, callSid: "CA1" }, { notice: "Transcribed & stored." });
+  assert.match(announced, /<Response>\s*<Say>Transcribed &amp; stored\.<\/Say>\s*<Connect>/, "heard before any audio is streamed");
 });
 
 test("failing to reach Twilio is logged, not thrown", async () => {

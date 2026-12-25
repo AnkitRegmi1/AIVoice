@@ -148,7 +148,7 @@ export function createGoogleCalendar(config: GoogleConfig, { loadCredentials, ma
           return true;
         }
         const requestBody = {
-          summary: `Appointment: ${appointment.callerName}`,
+          summary: `${appointment.serviceName}: ${appointment.callerName}${appointment.staffName ? ` (${appointment.staffName})` : ""}`,
           status: "confirmed",
           start: { dateTime: appointment.scheduledAt.toISOString() },
           end: { dateTime: appointment.endsAt.toISOString() },

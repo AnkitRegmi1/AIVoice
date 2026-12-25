@@ -150,7 +150,7 @@ export class CallSession {
     Promise.all([loadBusiness(tenantId), opened]).then(([business]) => {
       this.#business = business;
       this.#sendModel(buildSessionUpdate(config, {
-        instructions: buildInstructions({ business, callerPhone, now: new Date() }),
+        instructions: buildInstructions({ business, callerPhone, now: new Date(), transcribed: config.call.transcripts }),
         tools: this.#deps.toolset.definitions,
       }));
     }).catch((err) => {

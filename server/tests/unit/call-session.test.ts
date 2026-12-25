@@ -6,6 +6,7 @@ import type { Toolset, ToolResult } from "../../src/call/tools.ts";
 import { loadConfig } from "../../src/config.ts";
 import type { CallRecord } from "../../src/call/recorder.ts";
 import type { Log } from "../../src/log.ts";
+import { ONE_OF_EACH } from "../support/business.ts";
 import { must } from "../support/helpers.ts";
 
 /** Any message either side sends. Tests read only the fields they expect. */
@@ -45,7 +46,7 @@ async function startSession(t: TestContext, { run = async () => ({ output: { sta
       endCall: async (callSid) => { ended.push(callSid); },
     },
     calls: { start: async () => {}, finish: async (record) => { saved.push(record); } },
-    loadBusiness: async () => ({ tenantId: 1, name: "Clinic", timeZone: "UTC", weeklyHours: null }),
+    loadBusiness: async () => ({ tenantId: 1, name: "Clinic", timeZone: "UTC", weeklyHours: null, ...ONE_OF_EACH }),
     toolset: { definitions: [], run },
     connectModel: () => model,
   });

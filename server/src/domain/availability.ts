@@ -6,6 +6,15 @@ export interface StartWindow {
   to: Date;
 }
 
+/** The time covered by both lists. */
+export function intersect(a: Period[], b: Period[]): Period[] {
+  return a.flatMap((x) => b.flatMap((y) => {
+    const start = x.start > y.start ? x.start : y.start;
+    const end = x.end < y.end ? x.end : y.end;
+    return start < end ? [{ start, end }] : [];
+  }));
+}
+
 /**
  * Ranges of start times that fit an appointment: open periods, minus busy periods, minus the past.
  * Windows are inclusive at both ends: the last start still finishes by closing time.
@@ -32,6 +41,17 @@ export function openStartWindows({ open, busy, durationMs, notBefore }: {
     addGapUntil(close);
   }
   return windows;
+}
+
+/** Start times that suit at least one of several people, with overlapping windows joined. */
+export function mergeWindows(windows: StartWindow[]): StartWindow[] {
+  const merged: StartWindow[] = [];
+  for (const { from, to } of [...windows].sort((a, b) => a.from.getTime() - b.from.getTime())) {
+    const last = merged.at(-1);
+    if (last && from <= last.to) last.to = to > last.to ? to : last.to;
+    else merged.push({ from, to });
+  }
+  return merged;
 }
 
 /** A few round start times spread across the day, so the assistant has something concrete to offer. */

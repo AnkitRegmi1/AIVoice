@@ -206,6 +206,7 @@ test("transcripts can be switched off", needsDatabase, async (t) => {
   call.hangUp();
   while (quiet.sessions.size) await sleep(5);
   assert.equal(must(quiet.openai.connections[0]?.session).audio.input.transcription, undefined);
+  assert.doesNotMatch(call.twiml, /transcribed/, "and then there is nothing to announce");
   const row = await callRow(quiet, call);
   assert.equal(row.transcript, null);
   assert.equal(row.outcome, "booked");

@@ -4,6 +4,7 @@ import { openAIToTwilio, twilioToOpenAI } from "../../src/call/audio.ts";
 import { Playback } from "../../src/call/playback.ts";
 import { buildInstructions } from "../../src/call/prompt.ts";
 import { CallRecorder } from "../../src/call/recorder.ts";
+import { ONE_OF_EACH } from "../support/business.ts";
 import { ConfigError, loadConfig } from "../../src/config.ts";
 import { addUsage, emptyUsage, estimateCostUsd } from "../../src/domain/cost.ts";
 import { normalizeCallerPhone } from "../../src/domain/phone.ts";
@@ -34,8 +35,8 @@ test("session settings match the GA Realtime schema", () => {
 });
 
 test("the prompt discloses the AI, states the date, and invents nothing about the business", () => {
-  const business = { name: "Smile $& Dental", timeZone: "America/Chicago", weeklyHours: null, hoursText: "By appointment" };
-  const text = buildInstructions({ business, callerPhone: null, now: new Date("2026-12-25T03:00:00Z") });
+  const business = { name: "Smile $& Dental", timeZone: "America/Chicago", weeklyHours: null, hoursText: "By appointment", ...ONE_OF_EACH };
+  const text = buildInstructions({ business, callerPhone: null, now: new Date("2026-12-25T03:00:00Z"), transcribed: false });
   assert.match(text, /You are an AI\. Say so in your greeting/);
   assert.doesNotMatch(text, /real, human|massage/i);
   assert.match(text, /this is Sarah, the AI assistant/);
@@ -43,6 +44,7 @@ test("the prompt discloses the AI, states the date, and invents nothing about th
   assert.match(text, /It is Thursday 2026-12-24, 21:00/, "still the 24th in Chicago");
   assert.match(text, /Hours: By appointment/);
   assert.match(text, /number is withheld/);
+  assert.doesNotMatch(text, /Staff who take bookings|is transcribed|# Texts/, "nothing is mentioned that does not apply");
 });
 
 test("playback reports only what the caller really heard", () => {

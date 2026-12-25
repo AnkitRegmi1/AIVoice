@@ -6,6 +6,7 @@ import { createBusinessStore } from "./data/businesses.ts";
 import { createCallStore } from "./data/calls.ts";
 import { createDocumentStore } from "./data/documents.ts";
 import { createKnowledgeStore } from "./data/knowledge.ts";
+import { createTextStore } from "./data/texts.ts";
 import { createBookingService } from "./domain/booking-service.ts";
 import { createKnowledgeService, type Embedder } from "./domain/knowledge-service.ts";
 import { createGoogleCalendar, type AppointmentCalendar } from "./integrations/google-calendar.ts";
@@ -17,7 +18,9 @@ import { createToolset } from "./call/tools.ts";
 import type { Config } from "./config.ts";
 import { createCalendarSyncWorker } from "./workers/calendar-sync.ts";
 import { createDocumentIndexer } from "./workers/document-indexer.ts";
-import { registerHealthRoutes, registerStreamRoute, registerVoiceRoute } from "./http/routes.ts";
+import { createTextSender } from "./workers/text-sender.ts";
+import { createTranscriptCleanup } from "./workers/transcript-cleanup.ts";
+import { registerHealthRoutes, registerStreamRoute, registerTextStatusRoute, registerVoiceRoute } from "./http/routes.ts";
 
 const pathOnly = (request: FastifyRequest) => ({ method: request.method, path: request.url.split("?")[0] });
 
@@ -46,37 +49,44 @@ export async function buildApp(config: Config, overrides: AppOverrides = {}) {
   const appointments = createAppointmentStore(db);
   const businesses = createBusinessStore(db);
   const calls = createCallStore(db);
+  const texts = createTextStore(db);
+  const twilio = createTwilioGateway({ baseUrl: config.baseUrl, ...config.twilio }, { log });
   const calendar = overrides.calendar ??
     createGoogleCalendar(config.google, { loadCredentials: businesses.googleCredentials });
   const calendarSync = createCalendarSyncWorker({ appointments, calendar, log });
-  const booking = createBookingService({ appointments, calendar, clock: overrides.clock, onChange: calendarSync.nudge });
+  const textSender = createTextSender({ texts, twilio, log, clock: overrides.clock });
+  const transcriptCleanup = createTranscriptCleanup({ calls, log });
+  const booking = createBookingService({
+    appointments, calendar, clock: overrides.clock,
+    onChange: () => { calendarSync.nudge(); textSender.nudge(); },
+  });
   const embedder = overrides.embedder ?? createOpenAIEmbedder({ apiKey: config.openai.apiKey, url: config.openai.embeddingsUrl });
   const documentIndexer = createDocumentIndexer({ documents: createDocumentStore(db), embedder, log });
   const knowledge = createKnowledgeService({ store: createKnowledgeStore(db), embedder, log });
-  const twilio = createTwilioGateway({ baseUrl: config.baseUrl, ...config.twilio }, { log });
 
+  const workers = [calendarSync, textSender, documentIndexer, transcriptCleanup];
   const sessions = new Set<CallSession>();
   let draining = false;
 
   await app.register(fastifyWebsocket);
   registerHealthRoutes(app, { db, isDraining: () => draining });
-  registerVoiceRoute(app, { twilio, businesses });
+  registerVoiceRoute(app, { twilio, businesses, transcribed: config.call.transcripts });
+  registerTextStatusRoute(app, { twilio, texts });
   registerStreamRoute(app, {
     sessions,
     sessionDeps: {
       config, twilio, calls,
-      toolset: createToolset({ booking, knowledge, calls }),
+      toolset: createToolset({ booking, knowledge, calls, onRequest: textSender.nudge }),
       loadBusiness: businesses.load,
       connectModel: () => connectRealtime(config.openai),
     },
   });
 
   app.addHook("onReady", async () => {
-    calendarSync.start();
-    documentIndexer.start();
+    for (const worker of workers) worker.start();
   });
   app.addHook("onClose", async () => {
-    await Promise.all([calendarSync.stop(), documentIndexer.stop()]);
+    await Promise.all(workers.map((worker) => worker.stop()));
     await db.close();
   });
 
@@ -95,5 +105,5 @@ export async function buildApp(config: Config, overrides: AppOverrides = {}) {
     await app.close();
   }
 
-  return { app, db, calendarSync, documentIndexer, sessions, shutdown };
+  return { app, db, documentIndexer, sessions, shutdown };
 }

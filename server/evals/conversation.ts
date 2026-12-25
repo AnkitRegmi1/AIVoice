@@ -1,14 +1,17 @@
 import type { CallSocket } from "../src/call/call-session.ts";
 import { createToolset, ToolArgumentError } from "../src/call/tools.ts";
 import { buildInstructions } from "../src/call/prompt.ts";
-import { APPOINTMENT_MINUTES, createBookingService, SlotTakenError, type BookingStore, type Caller } from "../src/domain/booking-service.ts";
+import { createBookingService, SlotTakenError, type BookedAppointment, type BookingStore, type Caller } from "../src/domain/booking-service.ts";
 import { addUsage, emptyUsage, type RealtimeUsage, type TokenUsage } from "../src/domain/cost.ts";
 import { parseBusinessDateTime } from "../src/domain/time.ts";
 import { errorMessage } from "../src/errors.ts";
 import { BUSINESS, CALLER, KNOWLEDGE, NOW, type Scenario } from "./scenarios.ts";
 import { gradeBookings, gradeConduct, isCritical, type Failure, type StoredAppointment, type TimelineEntry } from "./grade.ts";
 
-const DURATION_MS = APPOINTMENT_MINUTES * 60_000;
+/** The scenarios' business has one service and one person. */
+const [SERVICE] = BUSINESS.services as [(typeof BUSINESS.services)[number]];
+const DURATION_MS = SERVICE.minutes * 60_000;
+const BOOKING = { minutes: SERVICE.minutes, serviceId: SERVICE.id, serviceName: SERVICE.name, staffId: 1, staffName: null };
 const MAX_TOOL_ROUNDS = 8;
 const RESPONSE_TIMEOUT_MS = 45_000;
 const CONNECT_TIMEOUT_MS = 15_000;
@@ -44,10 +47,10 @@ function instant(local: string): Date {
 
 /** The appointment store in memory, with the same ownership and overlap rules as the database. */
 function memoryStore(seed: NonNullable<Scenario["appointments"]>): BookingStore & { all: StoredAppointment[] } {
-  type Row = StoredAppointment & { id: number; callSid: string };
+  type Row = StoredAppointment & BookedAppointment & { callSid: string };
   let nextId = 101;
   const all: Row[] = [];
-  const add = (data: Omit<Row, "id" | "status">): Row => { const row = { id: nextId++, status: "booked", ...data }; all.push(row); return row; };
+  const add = (data: Omit<Row, "id" | "status" | keyof typeof BOOKING>): Row => { const row = { id: nextId++, status: "booked", ...BOOKING, ...data }; all.push(row); return row; };
   for (const { name, startsAt, phone } of seed) add({ callerName: name, scheduledAt: instant(startsAt), callerPhone: phone, callSid: "EARLIER" });
 
   const booked = () => all.filter(({ status }) => status === "booked");
@@ -64,8 +67,9 @@ function memoryStore(seed: NonNullable<Scenario["appointments"]>): BookingStore 
     },
     findBookedInCall: async ({ callSid, scheduledAt }) => booked().find((a) => a.callSid === callSid && +a.scheduledAt === +scheduledAt) ?? null,
     busyIntervals: async (_tenantId, from, to) => booked()
-      .map(({ scheduledAt: start }) => ({ start, end: new Date(+start + DURATION_MS) })).filter(({ start, end }) => start < to && end > from),
+      .map(({ scheduledAt: start, staffId }) => ({ start, end: new Date(+start + DURATION_MS), staffId })).filter(({ start, end }) => start < to && end > from),
     listUpcomingForCaller: async (caller) => owned(caller),
+    findForCaller: async ({ appointmentId, ...caller }) => owned(caller).find(({ id }) => id === appointmentId) ?? null,
     async cancelForCaller({ appointmentId, ...caller }) {
       const found = owned(caller).find(({ id }) => id === appointmentId);
       return found ? Object.assign(found, { status: "cancelled" }) : null;
@@ -98,7 +102,7 @@ function scenarioToolset(scenario: Scenario) {
         .map((match) => ({ ...match, context: "", similarity: null }));
     },
   };
-  return { appointments, toolset: createToolset({ booking, knowledge, calls: { saveSummary: async () => {} } }) };
+  return { appointments, toolset: createToolset({ booking, knowledge, calls: { saveSummary: async () => {}, saveRequest: async () => {} } }) };
 }
 
 /**
@@ -202,7 +206,7 @@ export async function runScenario(scenario: Scenario, { connect, reasoningEffort
       type: "session.update",
       session: {
         type: "realtime", output_modalities: ["text"], reasoning: { effort: reasoningEffort },
-        instructions: buildInstructions({ business: BUSINESS, callerPhone: CALLER, now: NOW }),
+        instructions: buildInstructions({ business: BUSINESS, callerPhone: CALLER, now: NOW, transcribed: true }),
         tools: toolset.definitions, tool_choice: "auto",
       },
     });

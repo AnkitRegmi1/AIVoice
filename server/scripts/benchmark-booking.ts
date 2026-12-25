@@ -20,7 +20,8 @@ export async function benchmarkBooking({ samples = 20, calendarMs = 200, googleC
     const min = name === "samples" ? 1 : 0;
     if (!Number.isSafeInteger(value) || value < min || value > 60_000) throw new Error(`Invalid ${name}`);
   }
-  const business = { tenantId: 1, timeZone: "America/Chicago", weeklyHours: null };
+  const business = { tenantId: 1, timeZone: "America/Chicago", weeklyHours: null,
+    services: [{ id: 1, name: "Appointment", minutes: 45 }], staff: [{ id: 1, name: "Staff", weeklyHours: null, serviceIds: null }] };
   const args = JSON.stringify({ full_name: "Benchmark Caller", starts_at: "2030-01-03T14:00" });
 
   async function measure({ syncBeforeReply }: { syncBeforeReply: boolean }) {
@@ -28,12 +29,12 @@ export async function benchmarkBooking({ samples = 20, calendarMs = 200, googleC
     let sync: Promise<void> | undefined;
     const writeToGoogle = () => { sync = sleep(calendarMs).then(() => { syncedAt = performance.now(); }); return sync; };
     const store: BookingStore = {
-      async create({ callerName, scheduledAt }) {
+      async create({ callerName, scheduledAt, minutes, serviceId, staffId }) {
         await sleep(insertMs);
         if (syncBeforeReply) await writeToGoogle();
-        return { id: 1, callerName, scheduledAt };
+        return { id: 1, callerName, scheduledAt, minutes, serviceId, staffId, serviceName: "Appointment", staffName: null };
       },
-      findBookedInCall: unused, busyIntervals: unused, listUpcomingForCaller: unused,
+      findBookedInCall: unused, busyIntervals: unused, listUpcomingForCaller: unused, findForCaller: unused,
       cancelForCaller: unused, rescheduleForCaller: unused,
     };
     const booking = createBookingService({
@@ -43,7 +44,7 @@ export async function benchmarkBooking({ samples = 20, calendarMs = 200, googleC
       onChange: () => { if (!syncBeforeReply) void writeToGoogle(); },
     });
     const started = performance.now();
-    const { output } = await createToolset({ booking, knowledge: { search: unused }, calls: { saveSummary: unused } }).run("book_appointment", args, { business, caller: { callSid: "BENCH" } });
+    const { output } = await createToolset({ booking, knowledge: { search: unused }, calls: { saveSummary: unused, saveRequest: unused } }).run("book_appointment", args, { business, caller: { callSid: "BENCH" } });
     const repliedAt = performance.now();
     if (output.status !== "booked") throw new Error(`Benchmark booking failed: ${JSON.stringify(output)}`);
     const syncCompletedBeforeReply = syncedAt !== null;
