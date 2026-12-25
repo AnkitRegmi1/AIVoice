@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { test, type TestContext } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import pg from "pg";
 import { createAppointmentStore } from "../../src/data/appointments.ts";
 import { createBusinessStore } from "../../src/data/businesses.ts";
@@ -72,6 +73,28 @@ test("Postgres refuses overlaps per business, but allows back-to-back and cancel
   await store.cancelForCaller({ tenantId: 1, appointmentId: first.id, callSid: "CA1", now: new Date(0) });
   await book("20:00");
   assert.equal((await store.busyIntervals(1, new Date("2030-01-03T20:30Z"), new Date("2030-01-03T20:31Z"))).length, 1);
+});
+
+test("a booking that races the calendar sync is told the slot is taken, not that something broke", needsDatabase, async (t) => {
+  const { db, url } = await openDatabase(t);
+  const store = createAppointmentStore(db);
+  const slot = { tenantId: 1, scheduledAt: new Date("2030-01-03T20:00Z"), ...DEFAULT_BOOKING };
+  await store.create({ ...slot, callerName: "First", callSid: "CA1" });
+
+  const sync = new pg.Client({ connectionString: url });
+  await sync.connect();
+  sync.on("error", () => {}); // If the test fails, its database is dropped with this still open.
+  const claim = () => sync.query("UPDATE appointments SET sync_after = sync_after + INTERVAL '1 minute'");
+  await sync.query("BEGIN");
+  await claim();
+  const second = assert.rejects(store.create({ ...slot, callerName: "Second", callSid: "CA2" }), SlotTakenError);
+  const waiting = "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'";
+  while (!(await db.query(waiting)).rows.length) await sleep(5);
+  // Rewriting the row makes Postgres check it against the waiting booking, which used to be a deadlock.
+  await claim();
+  await sync.query("COMMIT");
+  await second;
+  await sync.end();
 });
 
 test("a business loads with or without a profile; unknown tenants are errors", needsDatabase, async (t) => {
