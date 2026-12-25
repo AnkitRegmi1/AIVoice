@@ -1,33 +1,49 @@
 {
   "name": "aivoice-voice-engine",
-  "version": "1.0.0",
-  "description": "Phase 1: Core Voice Engine - Twilio ↔ OpenAI Realtime API",
-  "main": "server.js",
+  "version": "2.0.0",
+  "description": "Voice engine: bridges Twilio phone calls to the OpenAI Realtime API",
+  "main": "src/main.ts",
   "type": "module",
   "scripts": {
-    "start": "node server.js",
-    "dev": "node --watch server.js",
-    "test": "node --test tests/**/*.test.js"
+    "start": "node src/main.ts",
+    "dev": "node --watch src/main.ts",
+    "migrate": "node scripts/migrate.ts",
+    "lint": "eslint .",
+    "typecheck": "tsc",
+    "test": "node --test --test-timeout=30000 \"tests/**/*.test.ts\"",
+    "test:unit": "node --test --test-timeout=30000 \"tests/unit/*.test.ts\"",
+    "test:integration": "node --test --test-timeout=30000 \"tests/integration/*.test.ts\" \"tests/e2e/*.test.ts\"",
+    "demo": "node scripts/demo-call.ts",
+    "eval": "node evals/run.ts",
+    "eval:retrieval": "node evals/retrieval.ts",
+    "timing:local": "node scripts/benchmark-booking.ts",
+    "timing:report": "node scripts/report-timing.ts"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=24.2"
   },
-  "keywords": [
-    "twilio",
-    "openai",
-    "realtime",
-    "voice",
-    "webrtc"
-  ],
   "license": "MIT",
   "dependencies": {
     "@fastify/websocket": "^11.0.0",
+    "@googleapis/calendar": "^20.2.0",
     "alawmulaw": "^6.0.0",
     "dotenv": "^16.4.5",
     "fastify": "^5.0.0",
-    "googleapis": "^144.0.0",
     "pg": "^8.13.0",
+    "twilio": "^6.4.0",
     "wave-resampler": "^1.0.0",
     "ws": "^8.18.0"
-  }
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^24.19.5",
+    "@types/pg": "^8.23.1",
+    "@types/ws": "^8.18.2",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
+    "jiti": "^2.7.0",
+    "typescript": "5.9",
+    "typescript-eslint": "^8.77.0"
+  },
+  "private": true
 }

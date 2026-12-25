@@ -1,11 +1,14 @@
 # Dependencies
 node_modules/
+.npm-cache/
+.test-postgres/
 dashboard/node_modules/
 
 # Build artifacts
 dashboard/.next/
 dashboard/tsconfig.tsbuildinfo
 dist/
+server/evals/results/
 
 # Environment (never commit secrets)
 .env

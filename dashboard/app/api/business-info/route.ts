@@ -1,35 +1,38 @@
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
-import { getClinicTenantId } from "@/lib/clinic-tenant";
-import { getBusinessInfo, updateBusinessInfo } from "@/lib/db";
 import { NextResponse } from "next/server";
+import { parseWeeklyHours } from "@/features/settings/business-hours";
+import { withUser } from "@/lib/auth/current-user";
+import { saveBusinessInfo, type BusinessInfo } from "@/features/settings/queries";
 
-export async function GET() {
-  const session = await getServerSession(authOptions);
-  if (!session?.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const tenantId = getClinicTenantId();
-  const info = await getBusinessInfo(tenantId);
-  return NextResponse.json(info ?? {});
-}
+const TEXT_FIELDS = [
+  "business_name", "business_hours", "services", "address", "phone", "extra_notes", "custom_instructions",
+] as const;
+const MAX_LENGTH = 5_000;
 
-export async function PUT(request: Request) {
-  const session = await getServerSession(authOptions);
-  if (!session?.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const tenantId = getClinicTenantId();
-  let body: Record<string, unknown>;
+const badRequest = (error: string) => NextResponse.json({ error }, { status: 400 });
+
+function isTimeZone(value: unknown): value is string {
+  if (typeof value !== "string" || !value) return false;
   try {
-    body = await request.json();
+    new Intl.DateTimeFormat("en-US", { timeZone: value });
+    return true;
   } catch {
-    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+    return false;
   }
-  const updated = await updateBusinessInfo(tenantId, {
-    businessName: body.businessName as string | null | undefined,
-    businessHours: body.businessHours as string | null | undefined,
-    services: body.services as string | null | undefined,
-    address: body.address as string | null | undefined,
-    phone: body.phone as string | null | undefined,
-    extraNotes: body.extraNotes as string | null | undefined,
-    customInstructions: body.customInstructions as string | null | undefined,
-  });
-  return NextResponse.json(updated ?? {});
 }
+
+export const PUT = withUser(async (request, { tenantId }) => {
+  const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!body || typeof body !== "object") return badRequest("Invalid JSON");
+
+  const text = {} as Pick<BusinessInfo, (typeof TEXT_FIELDS)[number]>;
+  for (const field of TEXT_FIELDS) {
+    const value = body[field] ?? "";
+    if (typeof value !== "string" || value.length > MAX_LENGTH) return badRequest(`${field} is too long or not text.`);
+    text[field] = value.trim() || null;
+  }
+  if (!isTimeZone(body.time_zone)) return badRequest("Choose a valid time zone.");
+  const weeklyHours = body.weekly_hours === null ? null : parseWeeklyHours(body.weekly_hours);
+  if (typeof weeklyHours === "string") return badRequest(weeklyHours);
+
+  return NextResponse.json(await saveBusinessInfo(tenantId, { ...text, time_zone: body.time_zone, weekly_hours: weeklyHours }));
+});

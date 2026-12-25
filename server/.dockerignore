@@ -1,8 +1,6 @@
-node_modules
-dashboard
-.next
-.env
-*.md
-.git
-migrations
-run-migration.js
+*
+!package.json
+!package-lock.json
+!src/
+!migrations/
+!scripts/migrate.ts

@@ -6,25 +6,38 @@
     "dev": "next dev --port 3002",
     "build": "next build",
     "start": "next start --port 3002",
-    "lint": "next lint"
+    "lint": "eslint .",
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "node --test \"tests/*.test.ts\"",
+    "hash-password": "node scripts/hash-password.ts"
   },
   "dependencies": {
-    "next": "^14.2.0",
-    "next-auth": "^4.24.0",
+    "@googleapis/calendar": "^20.2.0",
+    "csv-parse": "^7.0.3",
+    "lucide-react": "^1.96.0",
+    "next": "^16.5.3",
+    "next-auth": "^4.24.15",
     "pdf-parse": "^2.4.5",
     "pg": "^8.11.0",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "turndown": "^7.2.5"
   },
   "devDependencies": {
-    "@types/node": "^20.0.0",
-    "@types/react": "^18.2.0",
-    "@types/react-dom": "^18.2.0",
+    "@types/node": "^24.19.5",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/turndown": "^5.0.6",
     "autoprefixer": "^10.4.0",
-    "eslint": "^8.0.0",
-    "eslint-config-next": "^14.2.0",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "^16.5.3",
     "postcss": "^8.4.0",
     "tailwindcss": "^3.4.0",
     "typescript": "^5.0.0"
-  }
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "type": "module"
 }
