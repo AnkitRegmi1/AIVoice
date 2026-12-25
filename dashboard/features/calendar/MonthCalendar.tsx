@@ -7,6 +7,7 @@ import { Badge } from "@/components/Badge";
 import { buttonClass } from "@/components/Button";
 import type { Appointment } from "@/features/calendar/appointments";
 import { CancelAppointmentButton } from "@/features/calendar/CancelAppointmentButton";
+import { describeBooking } from "@/features/calendar/describe-booking";
 import type { GoogleCalendarMonth } from "@/features/calendar/google-events";
 import { daysCovered, firstDay, monthCells, monthOf } from "@/features/calendar/month";
 import { dayKey, formatDay, formatPhone, formatTime, relativeDay } from "@/lib/format";
@@ -59,15 +60,17 @@ function DayEntry({ entry, isPast }: { entry: Entry; isPast: boolean }) {
         <div className="min-w-0">
           <p className="text-small tabular-nums text-muted">{entry.time}</p>
           <p className={`font-medium ${cancelled ? "text-muted line-through" : ""}`}>{appointment.caller_name}</p>
+          <p className="text-small text-muted">{describeBooking(appointment)}</p>
           {appointment.caller_phone ? <p className="text-small tabular-nums text-muted">{formatPhone(appointment.caller_phone)}</p> : null}
         </div>
         {cancelled ? <Badge>Cancelled</Badge> : isPast ? null : (
-          <CancelAppointmentButton id={appointment.id} name={appointment.caller_name} when={entry.time} />
+          <CancelAppointmentButton id={appointment.id} name={appointment.caller_name} when={entry.time} canText={appointment.can_text} />
         )}
       </div>
       {!cancelled && appointment.sync_state === "failed" ? (
         <p className="mt-1 text-small text-warn">Not in Google Calendar. <Link href="/settings#google-calendar" className="underline underline-offset-2">Reconnect it</Link></p>
       ) : null}
+      {appointment.text_state === "failed" ? <p className="mt-1 text-small text-warn">The customer did not get the text. {appointment.text_error}</p> : null}
       {appointment.call_id ? (
         <Link href={`/calls/${appointment.call_id}`} className="mt-1 inline-block text-small font-medium underline underline-offset-2">See the call</Link>
       ) : null}

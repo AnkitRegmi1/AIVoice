@@ -1,6 +1,6 @@
 /** Turns a recorded tool call into a sentence for the business owner. */
 
-export type ActionKind = "booked" | "changed" | "calendar" | "documents" | "refused" | "failed" | "routine";
+export type ActionKind = "booked" | "changed" | "calendar" | "documents" | "message" | "refused" | "failed" | "routine";
 
 export interface Action {
   kind: ActionKind;
@@ -15,6 +15,13 @@ const REFUSALS: Record<string, string> = {
   not_found: "this caller has no such appointment",
   invalid_time: "the time was unclear",
   invalid_date: "the date was unclear",
+  service_needed: "the caller had not said which service",
+  unknown_service: "it was unclear which service they meant",
+  unknown_staff: "nobody by that name takes bookings",
+  wrong_staff: "that person does not do this service",
+  staff_off: "nobody who could do it was working then",
+  number_needed: "there was no number to call back",
+  invalid_number: "the number was incomplete",
 };
 
 const ATTEMPTS: Record<string, string> = {
@@ -24,6 +31,7 @@ const ATTEMPTS: Record<string, string> = {
   cancel_appointment: "cancel the appointment",
   reschedule_appointment: "move the appointment",
   search_knowledge: "search your documents",
+  take_message: "take a message",
   save_call_summary: "save a summary",
   end_call: "hang up",
 };
@@ -62,6 +70,7 @@ export function describeAction(data: Fields): Action {
   }
 
   const at = when(output.date, output.time);
+  const withWhom = output.staff ? ` with ${output.staff}` : "";
   switch (name) {
     case "check_availability": {
       const windows = list(output.start_windows).map(({ from, to }) => (from === to ? clock(from) : `${clock(from)} to ${clock(to)}`));
@@ -69,9 +78,9 @@ export function describeAction(data: Fields): Action {
       return { kind: "calendar", text: `${andThen("Checked", when(output.date) ?? "the calendar")}${free}` };
     }
     case "book_appointment":
-      return { kind: "booked", text: at ? `Booked ${output.name} for ${at}` : "Booked an appointment" };
+      return { kind: "booked", text: at ? `Booked ${output.name} for ${at}${withWhom}` : "Booked an appointment" };
     case "reschedule_appointment":
-      return { kind: "changed", text: at ? `Moved ${output.name} to ${at}` : "Moved an appointment" };
+      return { kind: "changed", text: at ? `Moved ${output.name} to ${at}${withWhom}` : "Moved an appointment" };
     case "cancel_appointment":
       return { kind: "changed", text: at ? `Cancelled ${output.name}, ${at}` : "Cancelled an appointment" };
     case "find_my_appointments": {
@@ -85,6 +94,7 @@ export function describeAction(data: Fields): Action {
       if (data.status === "no_match") return { kind: "documents", text: `Searched your documents${question} and found nothing` };
       return { kind: "documents", text: `Searched your documents${question}${sources.length ? ` and used ${sources.join(", ")}` : ""}` };
     }
+    case "take_message": return { kind: "message", text: args.message ? `Took a message for you: “${args.message}”` : "Took a message for you" };
     case "save_call_summary": return { kind: "routine", text: "Saved the summary" };
     case "end_call": return { kind: "routine", text: "Hung up" };
     default: return { kind: "routine", text: name.replaceAll("_", " ") };

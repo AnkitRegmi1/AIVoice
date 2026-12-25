@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Mascot, type Mood } from "@/components/Mascot";
 
 /** A titled box. Content that should touch the edges, such as rows, goes in directly; pad anything else. */
 export function Panel({ title, action, children, className = "" }: {
@@ -10,7 +11,7 @@ export function Panel({ title, action, children, className = "" }: {
   return (
     <section className={`panel overflow-hidden ${className}`}>
       {title ? (
-        <header className="flex min-h-12 items-center justify-between gap-4 border-b border-line px-4 py-2 sm:px-5">
+        <header className="-mb-1 flex items-center justify-between gap-4 px-4 pt-3.5 sm:px-5">
           <h2 className="text-section">{title}</h2>
           {action}
         </header>
@@ -20,6 +21,11 @@ export function Panel({ title, action, children, className = "" }: {
   );
 }
 
-export function EmptyState({ children }: { children: ReactNode }) {
-  return <p className="max-w-prose px-4 py-8 text-muted sm:px-5">{children}</p>;
+export function EmptyState({ children, mood }: { children: ReactNode; mood?: Mood }) {
+  return (
+    <div className="flex items-center gap-5 px-4 py-7 text-muted sm:px-5">
+      {mood ? <Mascot mood={mood} className="h-16 shrink-0" /> : null}
+      <p className="max-w-prose">{children}</p>
+    </div>
+  );
 }

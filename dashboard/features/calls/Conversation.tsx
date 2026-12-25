@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarCheck2, CalendarClock, CalendarSearch, CalendarX2, Check, FileSearch, TriangleAlert, type LucideIcon } from "lucide-react";
+import { CalendarCheck2, CalendarClock, CalendarSearch, CalendarX2, Check, FileSearch, MessageSquare, TriangleAlert, type LucideIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { describeAction, type ActionKind } from "@/features/calls/describe-action";
 import type { CallEvent } from "@/features/calls/queries";
@@ -14,6 +14,7 @@ const ACTIONS: Record<ActionKind, { icon: LucideIcon; className: string }> = {
   changed: { icon: CalendarClock, className: "font-medium text-ink" },
   calendar: { icon: CalendarSearch, className: "text-muted" },
   documents: { icon: FileSearch, className: "text-muted" },
+  message: { icon: MessageSquare, className: "font-medium text-ink" },
   refused: { icon: CalendarX2, className: "text-warn" },
   failed: { icon: TriangleAlert, className: "font-medium text-danger" },
   routine: { icon: Check, className: "text-muted" },
@@ -70,7 +71,7 @@ function renderEvent({ type, data }: CallEvent, technical: boolean): ReactNode {
   }
 }
 
-export function Conversation({ events }: { events: CallEvent[] }) {
+export function Conversation({ events, deleted }: { events: CallEvent[]; deleted: boolean }) {
   const [technical, setTechnical] = useState(false);
   const lines = events.map((event) => ({ event, content: renderEvent(event, technical) })).filter(({ content }) => content !== null);
 
@@ -83,6 +84,7 @@ export function Conversation({ events }: { events: CallEvent[] }) {
           Technical details
         </label>
       </header>
+      {deleted ? <p className="border-b border-line px-4 py-3 text-muted sm:px-5">What was said has been deleted, because this call is older than Settings allows.</p> : null}
       {lines.length ? (
         <ol className="space-y-2 px-4 py-4 sm:px-5">
           {lines.map(({ event, content }) => (
@@ -94,7 +96,7 @@ export function Conversation({ events }: { events: CallEvent[] }) {
         </ol>
       ) : (
         <p className="px-4 py-8 text-muted sm:px-5">
-          {events.length
+          {deleted ? "Technical details show what is left." : events.length
             ? "Nothing was said, or transcripts are switched off. Technical details show what was recorded."
             : "Nothing has been recorded. The conversation is saved when a call ends."}
         </p>

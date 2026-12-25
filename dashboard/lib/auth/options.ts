@@ -2,6 +2,7 @@ import type { NextAuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 import GoogleProvider from "next-auth/providers/google";
 import { isAllowed, verifyPassword } from "@/lib/auth/access";
+import { clientAddress, startAttempt } from "@/lib/auth/sign-in-limit";
 import { getClinicTenantId } from "@/lib/auth/clinic-tenant";
 import { saveGoogleTokens } from "@/features/calendar/google-connection";
 
@@ -19,11 +20,19 @@ export const authOptions: NextAuthOptions = {
         email: { label: "Email", type: "email" },
         password: { label: "Password", type: "password" },
       },
-      async authorize(credentials) {
+      async authorize(credentials, request) {
+        // The message of an error thrown here ends up in the address bar, so it must be one we chose.
+        const attempt = await startAttempt(credentials?.email ?? "", clientAddress(request.headers?.["x-forwarded-for"])).catch((err) => {
+          console.error("Sign-in attempts could not be counted, so nobody can sign in with a password", err);
+          throw new Error("Unavailable");
+        });
+        if (!attempt.allowed) throw new Error("TooManyAttempts");
         // Check the password even for unknown emails, so timing does not reveal who has access.
         const passwordMatches = await verifyPassword(credentials?.password ?? "", process.env.DASHBOARD_PASSWORD_HASH);
         const email = credentials?.email?.trim().toLowerCase();
-        return email && passwordMatches && isAllowed(email) ? { id: email, email } : null;
+        if (!email || !passwordMatches || !isAllowed(email)) return null;
+        await attempt.succeeded().catch((err) => console.error("Sign-in attempts could not be cleared", err));
+        return { id: email, email };
       },
     }),
     GoogleProvider({

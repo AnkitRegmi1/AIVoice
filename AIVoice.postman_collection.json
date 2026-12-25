@@ -89,14 +89,14 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"business_name\": \"Tranquil Touch\",\n  \"time_zone\": \"America/Chicago\",\n  \"weekly_hours\": {\n    \"monday\": [\n      [\n        \"09:00\",\n        \"18:00\"\n      ]\n    ],\n    \"tuesday\": [\n      [\n        \"09:00\",\n        \"18:00\"\n      ]\n    ],\n    \"wednesday\": [\n      [\n        \"09:00\",\n        \"18:00\"\n      ]\n    ],\n    \"thursday\": [\n      [\n        \"09:00\",\n        \"18:00\"\n      ]\n    ],\n    \"friday\": [\n      [\n        \"09:00\",\n        \"18:00\"\n      ]\n    ],\n    \"saturday\": [\n      [\n        \"10:00\",\n        \"16:00\"\n      ]\n    ],\n    \"sunday\": []\n  },\n  \"services\": \"Swedish massage, deep tissue\",\n  \"address\": \"123 Main Street\",\n  \"phone\": \"+15551234567\",\n  \"extra_notes\": \"\",\n  \"custom_instructions\": \"\"\n}",
+              "raw": "{\n  \"info\": {\n    \"business_name\": \"Tranquil Touch\",\n    \"time_zone\": \"America/Chicago\",\n    \"weekly_hours\": {\n      \"monday\": [\n        [\n          \"09:00\",\n          \"18:00\"\n        ]\n      ],\n      \"tuesday\": [\n        [\n          \"09:00\",\n          \"18:00\"\n        ]\n      ],\n      \"wednesday\": [\n        [\n          \"09:00\",\n          \"18:00\"\n        ]\n      ],\n      \"thursday\": [\n        [\n          \"09:00\",\n          \"18:00\"\n        ]\n      ],\n      \"friday\": [\n        [\n          \"09:00\",\n          \"18:00\"\n        ]\n      ],\n      \"saturday\": [\n        [\n          \"10:00\",\n          \"16:00\"\n        ]\n      ],\n      \"sunday\": []\n    },\n    \"services\": \"Swedish massage, deep tissue\",\n    \"address\": \"123 Main Street\",\n    \"phone\": \"+15551234567\",\n    \"extra_notes\": \"\",\n    \"custom_instructions\": \"\",\n    \"alert_phone\": \"+15551234567\",\n    \"text_customers\": true,\n    \"transcript_days\": 90\n  },\n  \"booking\": {\n    \"services\": [\n      {\n        \"key\": \"1\",\n        \"name\": \"Swedish massage\",\n        \"minutes\": 60\n      },\n      {\n        \"key\": \"new\",\n        \"name\": \"Deep tissue\",\n        \"minutes\": 90\n      }\n    ],\n    \"staff\": [\n      {\n        \"key\": \"1\",\n        \"name\": \"Ana\",\n        \"weekly_hours\": null,\n        \"services\": null\n      }\n    ]\n  }\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
             },
-            "description": "Saves the business profile. Send every field: one that is left out is cleared.\n\nExpected: 200 with the saved profile.\n400 { error } if the time zone or hours are invalid.\n401 if not signed in."
+            "description": "Saves everything on the Settings form. Send every field: one that is left out is cleared, and a service or staff member that is left out is removed.\n\n`key` is the ID of a saved service or staff member, or any other text for a new one.\n\nExpected: 200 with the saved settings.\n400 { error } if something is invalid.\n409 { error } if a removed staff member still has bookings.\n401 if not signed in."
           }
         },
         {

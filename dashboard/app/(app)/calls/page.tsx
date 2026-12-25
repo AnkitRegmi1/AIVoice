@@ -7,19 +7,19 @@ import { Button, buttonClass } from "@/components/Button";
 import { PageHeader } from "@/components/PageHeader";
 import { EmptyState, Panel } from "@/components/Panel";
 import { CallList } from "@/features/calls/CallList";
-import { NEEDS_A_LOOK, type CallState } from "@/features/calls/call-state";
-import { findCalls } from "@/features/calls/queries";
+import type { CallState } from "@/features/calls/call-state";
+import { findCalls, type CallSearch } from "@/features/calls/queries";
 import { getTimeZone } from "@/features/settings/queries";
 import { requireUser } from "@/lib/auth/current-user";
 import { dayKey } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Calls" };
 
-const FILTERS: Record<string, { label: string; states?: CallState[] }> = {
+const FILTERS: Record<string, { label: string; states?: CallState[]; attention?: CallSearch["attention"] }> = {
   all: { label: "All" },
   booked: { label: "Booked", states: ["booked"] },
   changed: { label: "Changed", states: ["rescheduled", "cancelled"] },
-  attention: { label: "Needs a look", states: NEEDS_A_LOOK },
+  attention: { label: "Needs a look", attention: "any" },
 };
 
 const MAX_PAGE = 10_000;
@@ -42,7 +42,7 @@ export default async function CallsPage({ searchParams }: { searchParams: Promis
 
   const { tenantId } = await requireUser(callsUrl({ show, q, page }));
   const [{ calls, hasMore }, timeZone] = await Promise.all([
-    findCalls(tenantId, { states: FILTERS[show].states, text: q, page }),
+    findCalls(tenantId, { states: FILTERS[show].states, attention: FILTERS[show].attention, text: q, page }),
     getTimeZone(tenantId),
   ]);
   const filtered = show !== "all" || q !== "" || page > 1;
@@ -53,13 +53,13 @@ export default async function CallsPage({ searchParams }: { searchParams: Promis
       <PageHeader title="Calls">Everyone who has called, newest first.</PageHeader>
 
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <nav aria-label="Filter calls" className="-mx-1 flex max-w-full overflow-x-auto p-1">
+        <nav aria-label="Filter calls" className="flex max-w-full gap-0.5 overflow-x-auto rounded-xl bg-canvas p-1">
           {Object.entries(FILTERS).map(([key, { label }]) => (
             <Link
               key={key}
               href={callsUrl({ show: key, q })}
               aria-current={key === show ? "true" : undefined}
-              className={`flex min-h-10 items-center whitespace-nowrap rounded-control px-3 font-medium transition-colors sm:min-h-9 ${key === show ? "bg-ink/[0.08] text-ink" : "text-muted hover:text-ink"}`}
+              className={`flex min-h-10 items-center whitespace-nowrap rounded-control px-3 font-medium transition-colors sm:min-h-7 ${key === show ? "bg-surface text-ink shadow-[0_0_0_1px_#e9e9e9]" : "text-muted hover:text-ink"}`}
             >
               {label}
             </Link>

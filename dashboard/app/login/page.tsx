@@ -5,10 +5,13 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { Button } from "@/components/Button";
 import { Logo } from "@/components/Logo";
+import { Mascot } from "@/components/Mascot";
 
 const ERRORS: Record<string, string> = {
   AccessDenied: "That account does not have access to this dashboard.",
   CredentialsSignin: "The email or password is wrong.",
+  TooManyAttempts: "Too many wrong passwords. Wait 15 minutes, then try again.",
+  Unavailable: "Sign-in is not working right now because the database cannot be reached. Try again in a moment.",
 };
 
 function LoginForm() {
@@ -46,14 +49,17 @@ function LoginForm() {
 
 export default function LoginPage() {
   return (
-    <main className="flex min-h-dvh items-center justify-center px-4 py-10">
+    <main className="flex min-h-dvh items-center justify-center bg-canvas px-4 py-10">
       <div className="w-full max-w-sm">
-        <Logo />
-        <h1 className="mb-1 mt-6 text-title">Sign in</h1>
-        <p className="mb-6 text-muted">See your calls and bookings.</p>
-        <Suspense>
-          <LoginForm />
-        </Suspense>
+        <div className="mb-6 flex justify-center"><Logo /></div>
+        <Mascot className="relative mx-auto -mb-2 h-28" />
+        <div className="rounded-panel border border-line bg-surface p-6 sm:p-7">
+          <h1 className="text-title">Sign in</h1>
+          <p className="mb-6 mt-0.5 text-muted">See your calls and bookings.</p>
+          <Suspense>
+            <LoginForm />
+          </Suspense>
+        </div>
       </div>
     </main>
   );

@@ -1,128 +1,123 @@
-import { ChevronRight, CircleAlert, TriangleAlert } from "lucide-react";
+import { ArrowRight, CalendarCheck2, Clock, Moon, Phone, type LucideIcon } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ArrowLink } from "@/components/ArrowLink";
 import { AutoRefresh } from "@/components/AutoRefresh";
+import { buttonClass } from "@/components/Button";
+import { IconTile } from "@/components/IconTile";
 import { PageHeader } from "@/components/PageHeader";
 import { EmptyState, Panel } from "@/components/Panel";
 import { getUpcomingAppointments } from "@/features/calendar/appointments";
-import { CallsPerDay } from "@/features/calls/CallsPerDay";
-import { getRecentOutcomes, getReplyTimes } from "@/features/calls/queries";
+import { CallList } from "@/features/calls/CallList";
+import { CallVolume } from "@/features/calls/CallVolume";
+import { findCalls, getRecentOutcomes } from "@/features/calls/queries";
 import { countPerDay, isOpen } from "@/features/calls/statistics";
+import { getLineStatus } from "@/features/home/line-status";
 import { getNeedsALook } from "@/features/home/needs-a-look";
+import { RangePicker } from "@/features/home/RangePicker";
+import { SarahPanel } from "@/features/home/SarahPanel";
 import { getBusinessIdentity, getBusinessInfo } from "@/features/settings/queries";
 import { requireUser } from "@/lib/auth/current-user";
-import { dayKey, formatDay, formatPhone, formatSeconds, formatTime, relativeDay } from "@/lib/format";
+import { dayKey, formatPhone } from "@/lib/format";
 
-export const metadata: Metadata = { title: "Home" };
+export const metadata: Metadata = { title: "Dashboard" };
 
-const DAYS = 30;
-const link = "text-small font-medium text-muted underline-offset-2 hover:text-ink hover:underline";
+const RANGES = [7, 30, 90] as const;
+const RECENT_CALLS = 6;
+const UPCOMING = 5;
 
-function Statistic({ label, value, detail }: { label: string; value: string; detail?: string }) {
+const number = (value: number) => value.toLocaleString("en-US");
+
+function Statistic({ icon, label, value, href, link }: { icon: LucideIcon; label: string; value: string; href: string; link: string }) {
   return (
-    <div>
-      <dt className="text-small text-muted">{label}</dt>
-      <dd className="mt-0.5 text-stat">{value}</dd>
-      {detail ? <dd className="text-small text-muted">{detail}</dd> : null}
-    </div>
+    <section className="panel flex flex-col overflow-hidden">
+      <div className="flex flex-1 items-start justify-between gap-2 p-3 pb-2.5">
+        <div className="min-w-0"><h3 className="font-medium">{label}</h3><p className="mt-1.5 text-stat">{value}</p></div>
+        <IconTile icon={icon} />
+      </div>
+      <Link href={href} className="flex min-h-10 items-center justify-between gap-2 border-t border-line bg-canvas px-3 text-small text-muted -outline-offset-2 transition-colors hover:text-ink sm:min-h-8">
+        <span className="truncate">{link}</span><ArrowRight aria-hidden size={14} className="shrink-0" />
+      </Link>
+    </section>
   );
 }
 
-export default async function HomePage() {
-  const { tenantId, isAdmin } = await requireUser("/");
+export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ days?: string | string[] }> }) {
+  const requested = Number((await searchParams).days);
+  const range = RANGES.find((days) => days === requested) ?? RANGES[0];
+  const { tenantId, isAdmin } = await requireUser(range === RANGES[0] ? "/" : `/?days=${range}`);
   const [info, identity] = await Promise.all([getBusinessInfo(tenantId), getBusinessIdentity(tenantId)]);
   const timeZone = info?.time_zone ?? "UTC";
   const today = dayKey(new Date(), timeZone);
-  const [look, upcoming, outcomes, replies] = await Promise.all([
+  const [look, upcoming, outcomes, line, { calls: latest }] = await Promise.all([
     getNeedsALook(tenantId, { info, identity, today, timeZone, isAdmin }),
-    getUpcomingAppointments(tenantId, 6),
-    // One extra day, because the first local day may begin before 30 x 24 hours ago.
-    getRecentOutcomes(tenantId, DAYS + 1),
-    getReplyTimes(tenantId),
+    getUpcomingAppointments(tenantId, UPCOMING),
+    // One extra day, because the first local day may begin before range x 24 hours ago.
+    getRecentOutcomes(tenantId, range + 1),
+    getLineStatus(tenantId),
+    findCalls(tenantId, { perPage: RECENT_CALLS }),
   ]);
 
-  const days = countPerDay(outcomes, today, DAYS, timeZone);
-  const total = days.reduce((sum, { calls }) => sum + calls, 0);
-  const booked = days.reduce((sum, day) => sum + day.booked, 0);
+  const days = countPerDay(outcomes, today, range, timeZone);
+  const recent = outcomes.filter(({ created_at: at }) => dayKey(at, timeZone) >= days[0].day);
   const hours = info?.weekly_hours;
-  const outside = hours
-    ? outcomes.filter(({ created_at: at }) => dayKey(at, timeZone) >= days[0].day && !isOpen(at, hours, timeZone)).length
-    : null;
+  const whileClosed = hours ? recent.filter(({ created_at: at }) => !isOpen(at, hours, timeZone)) : null;
+  const closedPerDay = whileClosed && countPerDay(whileClosed, today, range, timeZone);
+  const booked = recent.filter((call) => call.booked).length;
+  const minutes = Math.round(recent.reduce((sum, { duration_ms: ms }) => sum + (ms ?? 0), 0) / 60_000);
   const { calls: callsToday, booked: bookedToday } = days[days.length - 1];
-  const byDay = Map.groupBy(upcoming, (appointment) => dayKey(appointment.scheduled_at, timeZone));
+  const answered = identity?.answered_phone;
 
   return (
     <>
       <AutoRefresh />
-      <PageHeader title={formatDay(today)}>
-        {callsToday === 0 ? "No calls yet today." : `${callsToday} ${callsToday === 1 ? "call" : "calls"} today, ${bookedToday || "none"} booked.`}
-      </PageHeader>
+      <PageHeader title="Dashboard" />
+      <div className="grid gap-5 xl:-mb-12 xl:-mr-6 xl:-mt-5 xl:grid-cols-[minmax(0,1fr)_19.5rem] xl:gap-6">
+        <div className="min-w-0 space-y-4 max-xl:order-last xl:pb-12 xl:pt-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-title">Overview</h2>
+            <div className="flex gap-2">
+              <RangePicker value={range} ranges={RANGES} />
+              {answered ? <a href={`tel:${answered}`} className={buttonClass("primary")}><Phone aria-hidden size={14} /> Call Sarah</a> : null}
+            </div>
+          </div>
 
-      <div className="space-y-5">
-        {look.items.length ? (
-          <Panel title="Needs a look" action={look.moreCalls ? <Link href="/calls?show=attention" className={link}>All of these calls</Link> : null}>
-            <ul className="divide-y divide-line">
-              {look.items.map(({ key, title, detail, href, serious }) => {
-                const Icon = serious ? TriangleAlert : CircleAlert;
-                return (
-                  <li key={key}>
-                    <Link href={href} className="flex items-center gap-3 px-4 py-3 -outline-offset-2 transition-colors hover:bg-canvas sm:px-5">
-                      <Icon aria-hidden size={18} className={`shrink-0 ${serious ? "text-danger" : "text-warn"}`} />
-                      <span className="min-w-0 flex-1"><span className="block font-medium">{title}</span><span className="block text-muted">{detail}</span></span>
-                      <ChevronRight aria-hidden size={16} className="shrink-0 text-muted" />
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          </Panel>
-        ) : null}
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <Statistic icon={Phone} label="Calls answered" value={number(recent.length)} href="/calls" link="View all calls" />
+            <Statistic icon={Clock} label="Minutes" value={number(minutes)} href="/flow" link="How calls ended" />
+            <Statistic icon={CalendarCheck2} label="Booked" value={number(booked)} href="/calls?show=booked" link="View booked calls" />
+            <Statistic icon={Moon} label="While closed" value={whileClosed ? number(whileClosed.length) : "–"} href="/settings#hours" link={whileClosed ? "Opening hours" : "Set opening hours"} />
+          </div>
 
-        <div className="grid items-start gap-5 lg:grid-cols-[20rem_minmax(0,1fr)]">
-          <Panel title="Next appointments" action={<Link href="/calendar" className={link}>Calendar</Link>}>
-            {upcoming.length ? (
-              <div className="py-2">
-                {[...byDay].map(([day, appointments]) => (
-                  <section key={day} className="px-4 py-2 sm:px-5">
-                    <h3 className="text-small text-muted">{relativeDay(day, today)}</h3>
-                    <ul>
-                      {appointments.map((appointment) => (
-                        <li key={appointment.id}>
-                          <Link href={`/calendar?day=${day}`} className="-mx-2 flex min-h-10 items-center gap-3 rounded-control px-2 hover:bg-canvas">
-                            <span className="w-[4.5rem] shrink-0 tabular-nums">{formatTime(appointment.scheduled_at, timeZone)}</span>
-                            <span className="truncate font-medium">{appointment.caller_name}</span>
-                          </Link>
-                        </li>
-                      ))}
-                    </ul>
-                  </section>
-                ))}
-              </div>
-            ) : <EmptyState>Nothing booked yet. Appointments Sarah makes appear here.</EmptyState>}
-          </Panel>
-
-          <Panel title="Last 30 days">
-            {total ? (
-              <div className="p-4 sm:p-5">
-                <dl className="mb-6 grid grid-cols-2 gap-x-4 gap-y-5 sm:grid-cols-4">
-                  <Statistic label="Calls answered" value={total.toLocaleString("en-US")} />
-                  <Statistic label="Calls that booked" value={booked.toLocaleString("en-US")} detail={`${Math.round((booked / total) * 100)}% of calls`} />
-                  {outside === null ? null : <Statistic label="Outside opening hours" value={outside.toLocaleString("en-US")} detail="While you were closed" />}
-                  <Statistic
-                    label="Usual reply time"
-                    value={replies.median_ms === null ? "–" : formatSeconds(replies.median_ms)}
-                    detail={replies.p95_ms === null ? "No real calls measured" : `1 in 20 takes over ${formatSeconds(replies.p95_ms)}`}
-                  />
-                </dl>
-                <CallsPerDay days={days} />
+          <Panel title="Call volume" action={<ArrowLink href="/flow">Call flow</ArrowLink>}>
+            {recent.length ? (
+              <div className="px-4 pb-4 pt-5 sm:px-5">
+                <CallVolume days={days.map((day, index) => ({ ...day, closed: closedPerDay ? closedPerDay[index].calls : null }))} />
               </div>
             ) : (
-              <EmptyState>
-                No calls in the last 30 days.{identity?.answered_phone ? ` To hear Sarah for yourself, ring ${formatPhone(identity.answered_phone)}.` : ""}
+              <EmptyState mood="asleep">
+                No calls in the last {range} days.{answered ? ` To hear Sarah for yourself, ring ${formatPhone(answered)}.` : ""}
               </EmptyState>
             )}
           </Panel>
+
+          <Panel title="Recent calls" action={<ArrowLink href="/calls">View all</ArrowLink>}>
+            {latest.length
+              ? <div className="pb-1 pt-1.5"><CallList calls={latest} today={today} timeZone={timeZone} /></div>
+              : <EmptyState>No calls yet. They appear here as soon as someone rings the number Sarah answers.</EmptyState>}
+          </Panel>
         </div>
+
+        <SarahPanel
+          line={line}
+          today={today}
+          look={look}
+          upcoming={upcoming}
+          timeZone={timeZone}
+          summary={callsToday === 0 ? "No calls yet today." : (
+            <>I took <strong className="font-medium text-ink">{number(callsToday)} {callsToday === 1 ? "call" : "calls"}</strong> today and booked <strong className="font-medium text-ink">{bookedToday || "none"}</strong>.</>
+          )}
+        />
       </div>
     </>
   );

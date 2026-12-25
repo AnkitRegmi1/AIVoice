@@ -18,9 +18,11 @@ const shared = globalThis as typeof globalThis & { dashboardPool?: pg.Pool };
 
 /** Created on first use: `next build` imports this module without a database. */
 export function getPool(): pg.Pool {
-  if (!shared.dashboardPool) {
-    const url = process.env.DATABASE_URL?.trim();
-    if (!url) throw new Error("DATABASE_URL is not set");
+  const url = process.env.DATABASE_URL?.trim();
+  if (!url) throw new Error("DATABASE_URL is not set");
+  // `next dev` reloads .env.local without restarting, so the address can change.
+  if (shared.dashboardPool?.options.connectionString !== url) {
+    shared.dashboardPool?.end().catch((err) => console.error("The old database connection did not close", err));
     const pool = new pg.Pool({
       connectionString: url, ssl: sslOptions(url), max: 5,
       // A database that stops answering must become an error page, not an endless wait.
@@ -35,4 +37,25 @@ export function getPool(): pg.Pool {
 /** Errors are thrown, never turned into empty results: "no calls yet" must not mean "database down". */
 export async function query<Row extends pg.QueryResultRow>(text: string, params: unknown[] = []): Promise<Row[]> {
   return (await getPool().query<Row>(text, params)).rows;
+}
+
+export type Query = typeof query;
+
+/** Runs `work` so that either all of its changes are saved or none are. */
+export async function transaction<Result>(work: (query: Query) => Promise<Result>): Promise<Result> {
+  const client = await getPool().connect();
+  let broken: Error | undefined;
+  try {
+    await client.query("BEGIN");
+    const result = await work(async <Row extends pg.QueryResultRow>(text: string, params: unknown[] = []) =>
+      (await client.query<Row>(text, params)).rows);
+    await client.query("COMMIT");
+    return result;
+  } catch (err) {
+    // If ROLLBACK also fails the connection is broken: destroy it instead of reusing it.
+    await client.query("ROLLBACK").catch((rollbackError: Error) => { broken = rollbackError; });
+    throw err;
+  } finally {
+    client.release(broken);
+  }
 }

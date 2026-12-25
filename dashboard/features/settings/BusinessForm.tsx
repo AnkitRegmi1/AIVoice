@@ -3,41 +3,46 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/Button";
-import type { BusinessInfo } from "@/features/settings/queries";
+import { BookingOptionsEditor } from "@/features/settings/BookingOptionsEditor";
+import type { BusinessInfo, Settings } from "@/features/settings/queries";
 import { Field, Section } from "@/features/settings/Section";
 import { useUnsavedWarning } from "@/features/settings/useUnsavedWarning";
 import { WeeklyHoursEditor } from "@/features/settings/WeeklyHoursEditor";
 import { request } from "@/lib/request";
 
-type TextField = Exclude<keyof BusinessInfo, "weekly_hours" | "time_zone">;
+type TextField = Exclude<keyof BusinessInfo, "weekly_hours" | "time_zone" | "text_customers" | "transcript_days">;
 
-export function BusinessForm({ initial, timeZones }: { initial: BusinessInfo; timeZones: string[] }) {
+const KEEP_DAYS = [7, 30, 90, 180, 365];
+
+export function BusinessForm({ initial, timeZones }: { initial: Settings; timeZones: string[] }) {
   const router = useRouter();
   const [saved, setSaved] = useState(initial);
-  const [data, setData] = useState(initial);
+  const [draft, setDraft] = useState(initial);
   const [saving, setSaving] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const changed = JSON.stringify(data) !== JSON.stringify(saved);
+  const changed = JSON.stringify(draft) !== JSON.stringify(saved);
+  const data = draft.info;
   useUnsavedWarning(changed);
 
-  function update(change: Partial<BusinessInfo>) {
-    setData((current) => ({ ...current, ...change }));
+  function change(part: Partial<Settings>) {
+    setDraft((current) => ({ ...current, ...part }));
     setJustSaved(false);
   }
+  const update = (info: Partial<BusinessInfo>) => change({ info: { ...data, ...info } });
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
     setSaving(true);
     setError(null);
     try {
-      const result = await request<BusinessInfo>("/api/business-info", {
+      const result = await request<Settings>("/api/business-info", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
+        body: JSON.stringify(draft),
       });
       setSaved(result);
-      setData(result);
+      setDraft(result);
       setJustSaved(true);
       router.refresh(); // The sidebar shows the business name.
     } catch (err) {
@@ -79,9 +84,35 @@ export function BusinessForm({ initial, timeZones }: { initial: BusinessInfo; ti
           <WeeklyHoursEditor value={data.weekly_hours} onChange={(weekly_hours) => update({ weekly_hours })} />
         </Section>
 
+        <Section id="bookings" title="Services and staff" description="What callers can book, how long it takes, and who does it. Each person takes one booking at a time. Bookings already made keep their length.">
+          <BookingOptionsEditor value={draft.booking} onChange={(booking) => change({ booking })} />
+        </Section>
+
+        <Section id="texts" title="Texts" description="Sent from the number Sarah answers. In the US, that number must first be registered in Twilio, or phone companies block its texts.">
+          <Field id="alert_phone" label="Your mobile number" hint="Gets a text when a caller asks for a person. Leave empty to see requests only on the dashboard.">
+            <input type="tel" autoComplete="off" placeholder="+15551234567" {...text("alert_phone", true)} />
+          </Field>
+          <label className="flex min-h-8 items-center gap-2">
+            <input type="checkbox" className="h-4 w-4 accent-ink" checked={data.text_customers} onChange={(event) => update({ text_customers: event.target.checked })} />
+            Text customers when an appointment is booked, moved or cancelled
+          </label>
+        </Section>
+
+        <Section id="transcripts" title="Transcripts" description="Callers are told that they are transcribed before Sarah answers. Some places also require their consent, so check your local rules.">
+          <Field id="transcript_days" label="Delete what was said after" hint="This cannot be undone. Names, numbers, summaries and bookings are kept.">
+            <select
+              id="transcript_days" aria-describedby="transcript_days-hint" className="input px-2" value={data.transcript_days ?? ""}
+              onChange={(event) => update({ transcript_days: event.target.value ? Number(event.target.value) : null })}
+            >
+              {[...new Set([...KEEP_DAYS, ...(data.transcript_days ? [data.transcript_days] : [])])].sort((a, b) => a - b).map((days) => <option key={days} value={days}>{days} days</option>)}
+              <option value="">Never delete</option>
+            </select>
+          </Field>
+        </Section>
+
         <Section id="knowledge" title="What Sarah knows" description="Changes apply from the next call. For longer material, such as policies or price lists, add a document below.">
-          <Field id="services" label="Services">
-            <textarea rows={3} placeholder="Swedish massage, deep tissue, gift cards" {...text("services")} />
+          <Field id="services" label="About your services" hint="Sarah uses this to describe them. What can be booked is set above.">
+            <textarea rows={3} placeholder="Swedish massage, deep tissue, gift cards" {...text("services", true)} />
           </Field>
           <Field id="extra_notes" label="Booking notes">
             <textarea rows={3} placeholder="Please arrive 10 minutes early" {...text("extra_notes")} />
@@ -93,7 +124,7 @@ export function BusinessForm({ initial, timeZones }: { initial: BusinessInfo; ti
       </fieldset>
 
       {changed || justSaved ? (
-        <div className="pointer-events-none fixed inset-x-0 bottom-16 z-40 flex justify-center px-4 lg:bottom-6 lg:left-[232px]">
+        <div className="pointer-events-none fixed inset-x-0 bottom-16 z-40 flex justify-center px-4 lg:bottom-6 lg:left-[var(--sidebar)]">
           <div className="pointer-events-auto flex flex-wrap items-center gap-x-4 gap-y-2 rounded-panel border border-line bg-surface py-2 pl-4 pr-2 shadow-float">
             <p role="status" className={error ? "font-medium text-danger" : ""}>
               {error ?? (changed ? "Unsaved changes" : "Saved. Sarah uses this from the next call.")}
@@ -101,7 +132,7 @@ export function BusinessForm({ initial, timeZones }: { initial: BusinessInfo; ti
             <div className="flex gap-2">
               {changed ? (
                 <>
-                  <Button variant="quiet" disabled={saving} onClick={() => { setData(saved); setError(null); }}>Discard</Button>
+                  <Button variant="quiet" disabled={saving} onClick={() => { setDraft(saved); setError(null); }}>Discard</Button>
                   <Button type="submit" variant="primary" disabled={saving}>{saving ? "Saving…" : "Save changes"}</Button>
                 </>
               ) : <Button variant="quiet" onClick={() => setJustSaved(false)}>Close</Button>}

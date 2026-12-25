@@ -7,6 +7,8 @@ export interface GoogleCalendarEvent {
   /** ISO instant, or YYYY-MM-DD for all-day events. */
   start: string;
   allDay: boolean;
+  /** Timed events only: ISO instant. */
+  end: string | null;
   /** All-day events only: the first day after the event, YYYY-MM-DD. */
   endDay: string | null;
 }
@@ -49,7 +51,7 @@ export async function getGoogleCalendarMonth(tenantId: number, year: number, mon
       .flatMap((event) => {
         const start = event.start?.dateTime ?? event.start?.date;
         return event.id && start
-          ? [{ id: event.id, summary: event.summary ?? "Busy", start, allDay: !event.start?.dateTime, endDay: event.end?.date ?? null }]
+          ? [{ id: event.id, summary: event.summary ?? "Busy", start, allDay: !event.start?.dateTime, end: event.end?.dateTime ?? null, endDay: event.end?.date ?? null }]
           : [];
       });
     return { events, unavailable: false };
